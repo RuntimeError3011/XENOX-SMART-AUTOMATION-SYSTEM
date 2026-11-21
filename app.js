@@ -2,63 +2,73 @@
  * ============================================================================
  * XENOX SMART AUTOMATION SYSTEM — FACILITY BUILDING MANAGEMENT ENGINE
  * ============================================================================
- * Connects Arduino UNO Sensors (DHT11, PIR, LDR, HC-SR04), 2-Channel Relay
- * Module (AC Fan/FCU, Zone Lighting), Python Gateway Bridge, and Mobile App.
- * Tailored for Building, Hotel, and Hospital Facility Managers.
+ * Left Sidebar Vertical Tab Controller + Real-Time Hardware Integration
+ * 
+ * STRICT ZERO RAW READING POLICY:
+ * - Does not display mock readings or simulated numbers before python server.py executes.
+ * - Displays '--.-' / 'WAITING FEED' until live telemetry arrives from the gateway.
+ * - Auto-syncs with Arduino UNO 2-Channel Relays, DHT11, PIR, LDR, and HC-SR04.
  */
 
 // Application State
 const xenoxState = {
-  mode: 'auto', // 'auto' | 'manual'
-  activeZone: 'hotel', // 'hotel' | 'hospital' | 'office' | 'commercial'
+  mode: 'auto',              // 'auto' | 'manual'
+  activeZone: 'hotel',       // 'hotel' | 'hospital' | 'office' | 'nightEco'
+  activeTab: 'tab-telemetry',
+  hasData: false,            // Strictly false until python server.py connects with real hardware data
+  
   connection: {
-    type: 'simulated', // 'simulated' | 'gateway'
     gatewayUrl: 'http://localhost:8000',
-    online: true,
-    lastPing: Date.now()
+    online: false,
+    hardwareConnected: false,
+    serialPort: null,
+    lastPing: null,
+    latencyMs: null
   },
+  
   soundEnabled: true,
   audioCtx: null,
 
   // Environmental Sensors (DHT11, LDR, HC-SR04, PIR)
+  // All default to null so that NO fake/raw readings are shown before Python executes
   env: {
-    temp: 29.5,            // DHT11 Ambient Temperature in °C
-    tempF: 85.1,
-    humidity: 54,          // DHT11 Relative Humidity in %
-    lightPct: 22,          // LDR Ambient Light %
-    lightLux: 220,         // Estimated lux
-    distanceCm: 150,       // HC-SR04 Ultrasonic Clearance in cm
-    pirMotion: true,       // Room occupancy detected
-    pirHoldRemaining: 30,  // Occupancy countdown window in seconds
-    proximityEvent: false  // Doorway / entrance traffic event
+    temp: null,              // DHT11 Ambient Temperature in °C
+    tempF: null,
+    humidity: null,          // DHT11 Relative Humidity in %
+    lightPct: null,          // LDR Ambient Light %
+    lightLux: null,          // Estimated lux
+    distanceCm: null,        // HC-SR04 Ultrasonic Clearance in cm
+    pirMotion: false,        // Room occupancy detected
+    pirHoldRemaining: 0,     // Occupancy countdown window in seconds
+    proximityEvent: false    // Doorway / entrance traffic event
   },
 
   // Actuators & 2-Channel Relays
   relays: {
     fan: {
       active: false,
-      mode: 'auto',        // 'auto' | 'manual'
+      mode: 'auto',          // 'auto' | 'manual'
       watts: 75,
       currentPower: 0,
       rpm: 0,
-      triggerReason: 'Evaluating DHT11 temperature...'
+      triggerReason: 'Awaiting Python Gateway feed to evaluate cooling setpoint...'
     },
     lamp: {
       active: false,
-      mode: 'auto',        // 'auto' | 'manual'
+      mode: 'auto',          // 'auto' | 'manual'
       watts: 18,
       currentPower: 0,
       lumens: 0,
-      triggerReason: 'Evaluating room occupancy and natural light level...'
+      triggerReason: 'Awaiting Python Gateway feed to evaluate room occupancy & daylight...'
     }
   },
 
   // Facility Automation Thresholds
   thresholds: {
-    temp: 28.0,            // °C cooling setpoint
-    light: 40,             // % darkness limit for automatic lighting
-    distance: 50,          // cm entrance proximity trigger limit
-    pirTimeout: 30         // seconds to hold lighting after room vacancy
+    temp: 25.0,              // °C cooling setpoint
+    light: 40,               // % darkness limit for automatic lighting
+    distance: 50,            // cm entrance proximity trigger limit
+    pirTimeout: 30           // seconds to hold lighting after room vacancy
   },
 
   // Energy & Facility Eco Model
@@ -72,10 +82,9 @@ const xenoxState = {
     annualCo2Saved: 0
   },
 
-  // Active Profile
   activeProfile: 'hotel',
 
-  // Telemetry History (for real-time charting)
+  // Telemetry History (populated ONLY when live data arrives)
   history: {
     maxPoints: 30,
     timestamps: [],
@@ -85,12 +94,73 @@ const xenoxState = {
     distance: []
   },
 
-  // Event Log
   eventLogs: []
 };
 
 /* ============================================================================
-   AUDIO FEEDBACK SYNTHESIZER (RELAY CLICKS & CHIMES)
+   VERTICAL TAB SWITCHER (LEFT SIDEBAR)
+   ============================================================================ */
+function switchDashboardTab(tabId) {
+  xenoxState.activeTab = tabId;
+
+  // Update left sidebar buttons
+  document.querySelectorAll('.sidebar-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === tabId);
+  });
+
+  // Update main workspace tab panels
+  document.querySelectorAll('.tab-panel').forEach(panel => {
+    panel.classList.toggle('active', panel.id === tabId);
+  });
+
+  // Update top view title & subtitle
+  const titleEl = document.getElementById('top-view-title');
+  const subEl = document.getElementById('top-view-sub');
+
+  const tabTitles = {
+    'tab-telemetry': {
+      title: 'Room Telemetry & Environmental Quality',
+      sub: 'Real-time incoming telemetry from Arduino UNO hardware sensors'
+    },
+    'tab-actuators': {
+      title: 'Climate Ventilation & Lighting Relays',
+      sub: 'Manage 2-channel electrical relay feeds for indoor climate control and zone lighting'
+    },
+    'tab-access': {
+      title: 'Room Access & Traffic Clearance',
+      sub: 'Doorway proximity clearance and entrance traffic monitor'
+    },
+    'tab-calibration': {
+      title: 'Setpoint & Threshold Calibration Deck',
+      sub: 'Adjust temperature setpoints, darkness triggers, approach limits, and occupancy hold delays'
+    },
+    'tab-energy': {
+      title: 'Facility Energy & ESG Audit',
+      sub: 'Electricity conserved vs unautomated continuous guest room operation'
+    },
+    'tab-schematic': {
+      title: 'Hardware Bus & Signal Topology',
+      sub: 'Interactive schematic illustrating electrical bus routes between Arduino UNO, sensors, and relays'
+    },
+    'tab-audit': {
+      title: 'Facility Event Audit Trail',
+      sub: 'Timestamped log of automated relay switching and occupancy triggers'
+    }
+  };
+
+  if (tabTitles[tabId]) {
+    if (titleEl) titleEl.textContent = tabTitles[tabId].title;
+    if (subEl) subEl.textContent = tabTitles[tabId].sub;
+  }
+
+  // Redraw canvas if switching to telemetry tab
+  if (tabId === 'tab-telemetry') {
+    setTimeout(drawTelemetryChart, 50);
+  }
+}
+
+/* ============================================================================
+   AUDIO FEEDBACK SYNTHESIZER
    ============================================================================ */
 function initAudio() {
   if (!xenoxState.audioCtx) {
@@ -129,68 +199,48 @@ function playRelayClickSound(isOn) {
   } catch (e) {}
 }
 
-function playDoorwayChime() {
-  if (!xenoxState.soundEnabled) return;
-  try {
-    initAudio();
-    if (!xenoxState.audioCtx) return;
-    const ctx = xenoxState.audioCtx;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
-    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.08); // A5
-
-    gain.gain.setValueAtTime(0.1, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start();
-    osc.stop(ctx.currentTime + 0.28);
-  } catch (e) {}
-}
-
 /* ============================================================================
-   CORE AUTOMATION DECISION LOGIC (ARDUINO UNO EMULATION)
+   CORE AUTOMATION LOGIC (ONLY EVALUATED WHEN LIVE DATA IS PRESENT)
    ============================================================================ */
 function evaluateAutomationLogic() {
+  if (!xenoxState.hasData) {
+    // If no data has arrived from server.py, keep actuators in standby
+    return;
+  }
+
   const prevFanState = xenoxState.relays.fan.active;
   const prevLampState = xenoxState.relays.lamp.active;
   const prevApproach = xenoxState.env.proximityEvent;
 
   // 1. Doorway Proximity Clearance Evaluation
-  const isApproaching = xenoxState.env.distanceCm <= xenoxState.thresholds.distance;
-  xenoxState.env.proximityEvent = isApproaching;
-  if (isApproaching && !prevApproach) {
-    logEvent('HC-SR04', `Entrance clearance &le; ${xenoxState.env.distanceCm} cm (Traffic detected)`, 'Doorway Approach Triggered');
-    playDoorwayChime();
+  if (xenoxState.env.distanceCm !== null) {
+    const isApproaching = xenoxState.env.distanceCm <= xenoxState.thresholds.distance;
+    xenoxState.env.proximityEvent = isApproaching;
+    if (isApproaching && !prevApproach) {
+      logEvent('HC-SR04', `Entrance clearance ≤ ${xenoxState.env.distanceCm} cm (Traffic detected)`, 'Doorway Approach Triggered');
+    }
   }
 
   // 2. Relay CH1: Ventilation / AC Fan Evaluation
   const fanMode = xenoxState.relays.fan.mode;
-  if (fanMode === 'auto') {
+  if (fanMode === 'auto' && xenoxState.env.temp !== null) {
     const shouldFanBeOn = xenoxState.env.temp >= xenoxState.thresholds.temp;
     xenoxState.relays.fan.active = shouldFanBeOn;
     xenoxState.relays.fan.triggerReason = shouldFanBeOn
       ? `Auto Control: Room temp (${xenoxState.env.temp.toFixed(1)}°C) ≥ ${xenoxState.thresholds.temp.toFixed(1)}°C cooling setpoint.`
       : `Auto Control: Room temp (${xenoxState.env.temp.toFixed(1)}°C) < ${xenoxState.thresholds.temp.toFixed(1)}°C cooling setpoint.`;
-  } else {
+  } else if (fanMode === 'manual') {
     xenoxState.relays.fan.triggerReason = `Manager Manual Override: Fan is ${xenoxState.relays.fan.active ? 'ENERGIZED (ON)' : 'OFF'}.`;
   }
 
-  // Calculate fan power & RPM
   xenoxState.relays.fan.currentPower = xenoxState.relays.fan.active ? xenoxState.relays.fan.watts : 0;
   xenoxState.relays.fan.rpm = xenoxState.relays.fan.active ? 1420 : 0;
 
   // 3. Relay CH2: Smart Lighting Evaluation
   const lampMode = xenoxState.relays.lamp.mode;
-  const isOccupied = xenoxState.env.pirMotion && xenoxState.env.pirHoldRemaining > 0;
-  const isDark = xenoxState.env.lightPct < xenoxState.thresholds.light;
-
-  if (lampMode === 'auto') {
+  if (lampMode === 'auto' && xenoxState.env.lightPct !== null) {
+    const isOccupied = xenoxState.env.pirMotion && xenoxState.env.pirHoldRemaining > 0;
+    const isDark = xenoxState.env.lightPct < xenoxState.thresholds.light;
     const shouldLampBeOn = isOccupied && isDark;
     xenoxState.relays.lamp.active = shouldLampBeOn;
 
@@ -203,15 +253,13 @@ function evaluateAutomationLogic() {
     } else {
       xenoxState.relays.lamp.triggerReason = `Auto Control: Daylight harvesting active (${xenoxState.env.lightPct}% ≥ ${xenoxState.thresholds.light}%).`;
     }
-  } else {
+  } else if (lampMode === 'manual') {
     xenoxState.relays.lamp.triggerReason = `Manager Manual Override: Lighting is ${xenoxState.relays.lamp.active ? 'ENERGIZED (ON)' : 'OFF'}.`;
   }
 
-  // Calculate lamp power & lumens
   xenoxState.relays.lamp.currentPower = xenoxState.relays.lamp.active ? xenoxState.relays.lamp.watts : 0;
   xenoxState.relays.lamp.lumens = xenoxState.relays.lamp.active ? 850 : 0;
 
-  // Log state transitions & trigger clicks
   if (prevFanState !== xenoxState.relays.fan.active) {
     logEvent(
       fanMode === 'auto' ? 'DHT11 / Auto' : 'Manager Switch',
@@ -234,17 +282,15 @@ function evaluateAutomationLogic() {
 }
 
 /* ============================================================================
-   ENERGY CONSUMPTION & ECO SAVINGS ESTIMATION
+   ENERGY ESTIMATION
    ============================================================================ */
 function updateEnergyEstimates() {
+  if (!xenoxState.hasData) return;
   const e = xenoxState.energy;
   const fanW = xenoxState.relays.fan.watts;
   const lampW = xenoxState.relays.lamp.watts;
 
-  // Base unautomated manual energy consumption:
   const baselineDailyKwh = (fanW * e.baselineFanHrs + lampW * e.baselineLampHrs) / 1000;
-
-  // Sensor-governed duty cycle:
   const tempRatio = Math.max(0.2, Math.min(0.85, 1 - (xenoxState.thresholds.temp - 18) * 0.035));
   const lightRatio = Math.max(0.15, Math.min(0.8, (xenoxState.thresholds.light / 100) * (xenoxState.thresholds.pirTimeout / 60)));
 
@@ -256,7 +302,7 @@ function updateEnergyEstimates() {
 
   e.dailyKwhSaved = Number(savedDailyKwh.toFixed(2));
   e.monthlyCostSaved = Number((savedDailyKwh * 30 * e.tariffPerKwh).toFixed(2));
-  e.annualCo2Saved = Math.round(savedDailyKwh * 365 * 0.82); // 0.82 kg CO2 per kWh
+  e.annualCo2Saved = Math.round(savedDailyKwh * 365 * 0.82);
 }
 
 /* ============================================================================
@@ -283,14 +329,13 @@ function renderEventLogs() {
   if (!tbody) return;
 
   if (xenoxState.eventLogs.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-dim); padding:24px;">No facility events recorded yet. Adjust sensor values to trigger relays.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-dim); padding:24px;">No facility events recorded yet. Connect python server.py and trigger sensors to log events.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = xenoxState.eventLogs.map((item) => {
     let badgeClass = 'badge-optimal';
     if (item.action.includes('ON') || item.action.includes('ENERGIZED')) badgeClass = 'badge-warning';
-    if (item.source.includes('HC-SR04')) badgeClass = 'badge-optimal';
 
     return `
       <tr>
@@ -330,28 +375,98 @@ function renderAll() {
   renderAccessClearanceUI();
   renderTopologySchematic();
   renderEnergyUI();
-  renderCodeSnippets();
 }
 
 function renderSensorsUI() {
+  // If NO live data has arrived yet from python server.py:
+  if (!xenoxState.hasData) {
+    // Temperature
+    const tempNum = document.getElementById('val-temp-num');
+    const tempGauge = document.getElementById('gauge-temp-fill');
+    const tempStatus = document.getElementById('badge-temp-status');
+    const tempComfort = document.getElementById('label-temp-comfort');
+    if (tempNum) tempNum.textContent = '--';
+    if (tempGauge) {
+      tempGauge.style.strokeDashoffset = '377';
+      tempGauge.classList.remove('temp-hot');
+    }
+    if (tempStatus) {
+      tempStatus.textContent = 'WAITING FEED';
+      tempStatus.className = 'badge badge-standby';
+    }
+    if (tempComfort) tempComfort.textContent = 'Awaiting Python Gateway (server.py)';
+
+    // Humidity
+    const humNum = document.getElementById('val-hum-num');
+    const humGauge = document.getElementById('gauge-hum-fill');
+    const humStatus = document.getElementById('badge-hum-status');
+    if (humNum) humNum.textContent = '--';
+    if (humGauge) humGauge.style.strokeDashoffset = '377';
+    if (humStatus) {
+      humStatus.textContent = 'WAITING FEED';
+      humStatus.className = 'badge badge-standby';
+    }
+
+    // Light
+    const lightNum = document.getElementById('val-light-num');
+    const lightLux = document.getElementById('val-light-lux');
+    const lightGauge = document.getElementById('gauge-light-fill');
+    const lightStatus = document.getElementById('badge-light-status');
+    if (lightNum) lightNum.textContent = '--';
+    if (lightLux) lightLux.textContent = '-- lx';
+    if (lightGauge) lightGauge.style.strokeDashoffset = '377';
+    if (lightStatus) {
+      lightStatus.textContent = 'WAITING FEED';
+      lightStatus.className = 'badge badge-standby';
+    }
+
+    // HC-SR04 Clearance
+    const distNum = document.getElementById('val-dist-num');
+    const distGauge = document.getElementById('gauge-dist-fill');
+    const distStatus = document.getElementById('badge-dist-status');
+    if (distNum) distNum.textContent = '--';
+    if (distGauge) distGauge.style.strokeDashoffset = '377';
+    if (distStatus) {
+      distStatus.textContent = 'WAITING FEED';
+      distStatus.className = 'badge badge-standby';
+    }
+
+    // PIR Room Occupancy
+    const pirStatus = document.getElementById('badge-pir-status');
+    const pirHoldText = document.getElementById('val-pir-hold-time');
+    const pirHoldBar = document.getElementById('pir-hold-bar');
+    if (pirStatus) {
+      pirStatus.textContent = 'STANDBY';
+      pirStatus.className = 'badge badge-standby';
+    }
+    if (pirHoldText) pirHoldText.textContent = 'Status: Awaiting live hardware feed from python server.py';
+    if (pirHoldBar) pirHoldBar.style.width = '0%';
+
+    return;
+  }
+
+  // --- LIVE DATA DISPLAY (When python server.py has streamed hardware data) ---
+
   // Temperature
   const tempGauge = document.getElementById('gauge-temp-fill');
   const tempNum = document.getElementById('val-temp-num');
   const tempStatus = document.getElementById('badge-temp-status');
   const tempComfort = document.getElementById('label-temp-comfort');
-  if (tempNum) tempNum.textContent = xenoxState.env.temp.toFixed(1);
-  if (tempGauge) {
+  if (tempNum && xenoxState.env.temp !== null) {
+    tempNum.textContent = xenoxState.env.temp.toFixed(1);
+  }
+  if (tempGauge && xenoxState.env.temp !== null) {
     const pct = Math.max(0, Math.min(1, (xenoxState.env.temp - 15) / 30));
     const offset = 377 - (377 * pct);
     tempGauge.style.strokeDashoffset = offset;
     tempGauge.classList.toggle('temp-hot', xenoxState.env.temp >= xenoxState.thresholds.temp);
   }
-  if (tempStatus) {
+  if (tempStatus && xenoxState.env.temp !== null) {
     const isHot = xenoxState.env.temp >= xenoxState.thresholds.temp;
     tempStatus.textContent = isHot ? 'COOLING ACTIVE' : 'TARGET ACHIEVED';
     tempStatus.className = `badge ${isHot ? 'badge-warning' : 'badge-optimal'}`;
   }
-  if (tempComfort) {
+  if (tempComfort && xenoxState.env.temp !== null) {
     tempComfort.textContent = xenoxState.env.temp > 28 ? 'Comfort: Warm' : (xenoxState.env.temp < 20 ? 'Comfort: Cool' : 'Comfort: Optimal');
   }
 
@@ -359,52 +474,57 @@ function renderSensorsUI() {
   const humGauge = document.getElementById('gauge-hum-fill');
   const humNum = document.getElementById('val-hum-num');
   const humStatus = document.getElementById('badge-hum-status');
-  if (humNum) humNum.textContent = Math.round(xenoxState.env.humidity);
-  if (humGauge) {
-    const pct = Math.max(0, Math.min(1, xenoxState.env.humidity / 100));
-    const offset = 377 - (377 * pct);
-    humGauge.style.strokeDashoffset = offset;
+  if (humNum && xenoxState.env.humidity !== null) {
+    humNum.textContent = Math.round(xenoxState.env.humidity);
   }
-  if (humStatus) {
+  if (humGauge && xenoxState.env.humidity !== null) {
+    const pct = Math.max(0, Math.min(1, xenoxState.env.humidity / 100));
+    humGauge.style.strokeDashoffset = 377 - (377 * pct);
+  }
+  if (humStatus && xenoxState.env.humidity !== null) {
     humStatus.textContent = xenoxState.env.humidity > 70 ? 'HIGH' : (xenoxState.env.humidity < 30 ? 'DRY' : 'HEALTHY RANGE');
     humStatus.className = 'badge badge-optimal';
   }
 
-  // Light Level
+  // Light
   const lightGauge = document.getElementById('gauge-light-fill');
   const lightNum = document.getElementById('val-light-num');
   const lightStatus = document.getElementById('badge-light-status');
   const lightLuxEl = document.getElementById('val-light-lux');
-  if (lightNum) lightNum.textContent = Math.round(xenoxState.env.lightPct);
-  if (lightLuxEl) lightLuxEl.textContent = `${Math.round(xenoxState.env.lightPct * 10)} lux`;
-  if (lightGauge) {
-    const pct = Math.max(0, Math.min(1, xenoxState.env.lightPct / 100));
-    const offset = 377 - (377 * pct);
-    lightGauge.style.strokeDashoffset = offset;
+  if (lightNum && xenoxState.env.lightPct !== null) {
+    lightNum.textContent = Math.round(xenoxState.env.lightPct);
   }
-  if (lightStatus) {
+  if (lightLuxEl && xenoxState.env.lightPct !== null) {
+    lightLuxEl.textContent = `${Math.round(xenoxState.env.lightPct * 10)} lux`;
+  }
+  if (lightGauge && xenoxState.env.lightPct !== null) {
+    const pct = Math.max(0, Math.min(1, xenoxState.env.lightPct / 100));
+    lightGauge.style.strokeDashoffset = 377 - (377 * pct);
+  }
+  if (lightStatus && xenoxState.env.lightPct !== null) {
     const isDark = xenoxState.env.lightPct < xenoxState.thresholds.light;
     lightStatus.textContent = isDark ? 'DIM ILLUMINATION' : 'NATURAL DAYLIGHT';
     lightStatus.className = `badge ${isDark ? 'badge-warning' : 'badge-optimal'}`;
   }
 
-  // Ultrasonic Distance
+  // HC-SR04 Clearance
   const distGauge = document.getElementById('gauge-dist-fill');
   const distNum = document.getElementById('val-dist-num');
   const distStatus = document.getElementById('badge-dist-status');
-  if (distNum) distNum.textContent = Math.round(xenoxState.env.distanceCm);
-  if (distGauge) {
-    const pct = Math.max(0, Math.min(1, xenoxState.env.distanceCm / 300));
-    const offset = 377 - (377 * pct);
-    distGauge.style.strokeDashoffset = offset;
+  if (distNum && xenoxState.env.distanceCm !== null) {
+    distNum.textContent = Math.round(xenoxState.env.distanceCm);
   }
-  if (distStatus) {
+  if (distGauge && xenoxState.env.distanceCm !== null) {
+    const pct = Math.max(0, Math.min(1, xenoxState.env.distanceCm / 300));
+    distGauge.style.strokeDashoffset = 377 - (377 * pct);
+  }
+  if (distStatus && xenoxState.env.distanceCm !== null) {
     const isClose = xenoxState.env.distanceCm <= xenoxState.thresholds.distance;
     distStatus.textContent = isClose ? 'TRAFFIC APPROACH' : 'ENTRY CLEAR';
     distStatus.className = `badge ${isClose ? 'badge-warning' : 'badge-optimal'}`;
   }
 
-  // PIR Motion & Hold Bar
+  // PIR Hold
   const pirStatus = document.getElementById('badge-pir-status');
   const pirHoldText = document.getElementById('val-pir-hold-time');
   const pirHoldBar = document.getElementById('pir-hold-bar');
@@ -426,7 +546,6 @@ function renderSensorsUI() {
 }
 
 function renderRelaysUI() {
-  // AC Fan UI
   const fanCard = document.getElementById('card-fan-relay');
   const fanBtn = document.getElementById('btn-relay-fan-toggle');
   const fanPower = document.getElementById('val-fan-power');
@@ -455,7 +574,6 @@ function renderRelaysUI() {
     fanManualBtn.classList.toggle('active', xenoxState.relays.fan.mode === 'manual');
   }
 
-  // Room Lighting UI
   const lampCard = document.getElementById('card-lamp-relay');
   const lampBtn = document.getElementById('btn-relay-lamp-toggle');
   const lampPower = document.getElementById('val-lamp-power');
@@ -493,6 +611,19 @@ function renderAccessClearanceUI() {
   const trafficBadge = document.getElementById('access-traffic-badge');
   const banner = document.getElementById('proximity-alert-banner');
 
+  if (!xenoxState.hasData || xenoxState.env.distanceCm === null) {
+    if (marker) marker.style.left = '0%';
+    if (markerLabel) markerLabel.textContent = '-- cm';
+    if (valClearance) valClearance.textContent = '-- cm';
+    if (trafficBadge) {
+      trafficBadge.textContent = 'WAITING FEED';
+      trafficBadge.className = 'badge badge-standby';
+    }
+    if (banner) banner.classList.remove('alert-active');
+    if (statusText) statusText.textContent = 'Awaiting ultrasonic sensor feed from Arduino UNO...';
+    return;
+  }
+
   const dist = xenoxState.env.distanceCm;
   const pct = Math.max(0, Math.min(100, (dist / 300) * 100));
 
@@ -525,13 +656,6 @@ function renderTopologySchematic() {
   const wireFan = document.getElementById('topo-wire-fan');
   const wireLamp = document.getElementById('topo-wire-lamp');
 
-  if (wireDht) wireDht.className.baseVal = xenoxState.env.temp >= xenoxState.thresholds.temp ? 'topo-wire pulse-cyan' : 'topo-wire';
-  if (wirePir) wirePir.className.baseVal = xenoxState.env.pirMotion ? 'topo-wire pulse-cyan' : 'topo-wire';
-  if (wireLdr) wireLdr.className.baseVal = xenoxState.env.lightPct < xenoxState.thresholds.light ? 'topo-wire pulse-amber' : 'topo-wire';
-  if (wireDist) wireDist.className.baseVal = xenoxState.env.distanceCm <= xenoxState.thresholds.distance ? 'topo-wire pulse-amber' : 'topo-wire';
-  if (wireFan) wireFan.className.baseVal = xenoxState.relays.fan.active ? 'topo-wire pulse-cyan' : 'topo-wire';
-  if (wireLamp) wireLamp.className.baseVal = xenoxState.relays.lamp.active ? 'topo-wire pulse-amber' : 'topo-wire';
-
   const dhtText = document.getElementById('topo-text-dht');
   const pirText = document.getElementById('topo-text-pir');
   const ldrText = document.getElementById('topo-text-ldr');
@@ -539,12 +663,36 @@ function renderTopologySchematic() {
   const fanText = document.getElementById('topo-text-fan');
   const lampText = document.getElementById('topo-text-lamp');
 
-  if (dhtText) dhtText.textContent = `${xenoxState.env.temp.toFixed(1)}°C · ${Math.round(xenoxState.env.humidity)}%`;
+  if (!xenoxState.hasData) {
+    if (wireDht) wireDht.className.baseVal = 'topo-wire';
+    if (wirePir) wirePir.className.baseVal = 'topo-wire';
+    if (wireLdr) wireLdr.className.baseVal = 'topo-wire';
+    if (wireDist) wireDist.className.baseVal = 'topo-wire';
+    if (wireFan) wireFan.className.baseVal = 'topo-wire';
+    if (wireLamp) wireLamp.className.baseVal = 'topo-wire';
+
+    if (dhtText) dhtText.textContent = 'DHT11: OFFLINE';
+    if (pirText) pirText.textContent = 'PIR: OFFLINE';
+    if (ldrText) ldrText.textContent = 'LDR: OFFLINE';
+    if (distText) distText.textContent = 'HC-SR04: OFFLINE';
+    if (fanText) fanText.textContent = 'FAN/FCU: STANDBY';
+    if (lampText) lampText.textContent = 'LIGHTING: STANDBY';
+    return;
+  }
+
+  if (wireDht) wireDht.className.baseVal = (xenoxState.env.temp && xenoxState.env.temp >= xenoxState.thresholds.temp) ? 'topo-wire pulse-cyan' : 'topo-wire';
+  if (wirePir) wirePir.className.baseVal = xenoxState.env.pirMotion ? 'topo-wire pulse-cyan' : 'topo-wire';
+  if (wireLdr) wireLdr.className.baseVal = (xenoxState.env.lightPct && xenoxState.env.lightPct < xenoxState.thresholds.light) ? 'topo-wire pulse-amber' : 'topo-wire';
+  if (wireDist) wireDist.className.baseVal = (xenoxState.env.distanceCm && xenoxState.env.distanceCm <= xenoxState.thresholds.distance) ? 'topo-wire pulse-amber' : 'topo-wire';
+  if (wireFan) wireFan.className.baseVal = xenoxState.relays.fan.active ? 'topo-wire pulse-cyan' : 'topo-wire';
+  if (wireLamp) wireLamp.className.baseVal = xenoxState.relays.lamp.active ? 'topo-wire pulse-amber' : 'topo-wire';
+
+  if (dhtText) dhtText.textContent = `${xenoxState.env.temp ? xenoxState.env.temp.toFixed(1) : '--'}°C · ${xenoxState.env.humidity ? Math.round(xenoxState.env.humidity) : '--'}%`;
   if (pirText) pirText.textContent = xenoxState.env.pirMotion ? 'OCCUPIED' : 'VACANT';
-  if (ldrText) ldrText.textContent = `${Math.round(xenoxState.env.lightPct)}% (${Math.round(xenoxState.env.lightPct * 10)} lx)`;
-  if (distText) distText.textContent = `${Math.round(xenoxState.env.distanceCm)} cm`;
-  if (fanText) fanText.textContent = `FAN/FCU: ${xenoxState.relays.fan.active ? 'RUNNING (' + xenoxState.relays.fan.watts + 'W)' : 'OFF'}`;
-  if (lampText) lampText.textContent = `LIGHTING: ${xenoxState.relays.lamp.active ? 'LIT (' + xenoxState.relays.lamp.watts + 'W)' : 'OFF'}`;
+  if (ldrText) ldrText.textContent = `${xenoxState.env.lightPct ? Math.round(xenoxState.env.lightPct) : '--'}% (${xenoxState.env.lightPct ? Math.round(xenoxState.env.lightPct * 10) : '--'} lx)`;
+  if (distText) distText.textContent = `${xenoxState.env.distanceCm ? Math.round(xenoxState.env.distanceCm) : '--'} cm`;
+  if (fanText) fanText.textContent = `FAN/FCU: ${xenoxState.relays.fan.active ? 'RUNNING (75W)' : 'OFF'}`;
+  if (lampText) lampText.textContent = `LIGHTING: ${xenoxState.relays.lamp.active ? 'LIT (18W)' : 'OFF'}`;
 }
 
 function renderEnergyUI() {
@@ -553,51 +701,83 @@ function renderEnergyUI() {
   const costEl = document.getElementById('val-energy-saved-cost');
   const co2El = document.getElementById('val-energy-saved-co2');
 
+  if (!xenoxState.hasData) {
+    if (kwhEl) kwhEl.textContent = '-- kWh';
+    if (costEl) costEl.textContent = `${e.currency}--`;
+    if (co2El) co2El.textContent = '-- kg';
+    return;
+  }
+
   if (kwhEl) kwhEl.textContent = `${e.dailyKwhSaved.toFixed(2)} kWh`;
   if (costEl) costEl.textContent = `${e.currency}${e.monthlyCostSaved.toFixed(2)}`;
   if (co2El) co2El.textContent = `${e.annualCo2Saved} kg`;
 }
 
-function renderCodeSnippets() {
-  const codeIno = document.getElementById('code-arduino-ino');
-  if (codeIno) {
-    codeIno.textContent = getArduinoSketchCode();
-  }
-}
-
 /* ============================================================================
-   SIMULATION ENGINE & SENSOR TELEMETRY LOOP
+   CANVAS CHART VISUALIZER
    ============================================================================ */
-let simLoopTimer = null;
+function drawTelemetryChart() {
+  const canvas = document.getElementById('telemetry-canvas');
+  const overlay = document.getElementById('chart-offline-msg');
+  if (!canvas || !canvas.parentElement) return;
 
-function tickSimulation() {
-  if (xenoxState.connection.type === 'simulated') {
-    // Subtle real-world natural fluctuation
-    const tempDrift = (Math.random() - 0.5) * 0.15;
-    const humDrift = (Math.random() - 0.5) * 0.4;
-    const lightDrift = (Math.random() - 0.5) * 0.8;
-    const distDrift = (Math.random() - 0.5) * 1.2;
+  const ctx = canvas.getContext('2d');
+  const width = canvas.width = canvas.parentElement.clientWidth;
+  const height = canvas.height = canvas.parentElement.clientHeight || 260;
 
-    xenoxState.env.temp = Math.max(16, Math.min(42, Number((xenoxState.env.temp + tempDrift).toFixed(1))));
-    xenoxState.env.humidity = Math.max(20, Math.min(95, Math.round(xenoxState.env.humidity + humDrift)));
-    xenoxState.env.lightPct = Math.max(0, Math.min(100, Math.round(xenoxState.env.lightPct + lightDrift)));
-    xenoxState.env.distanceCm = Math.max(10, Math.min(300, Math.round(xenoxState.env.distanceCm + distDrift)));
+  ctx.clearRect(0, 0, width, height);
 
-    // PIR occupancy hold countdown
-    if (xenoxState.env.pirMotion && xenoxState.env.pirHoldRemaining > 0) {
-      xenoxState.env.pirHoldRemaining = Math.max(0, xenoxState.env.pirHoldRemaining - 1);
-      if (xenoxState.env.pirHoldRemaining === 0) {
-        xenoxState.env.pirMotion = false;
-        logEvent('PIR Sensor', 'Occupancy timeout expired', 'Room Marked Vacant');
-      }
-    }
+  const h = xenoxState.history;
+  const len = h.timestamps.length;
+
+  if (!xenoxState.hasData || len < 2) {
+    if (overlay) overlay.style.display = 'flex';
+    return;
   }
 
-  pushTelemetryHistory();
-  renderAll();
+  if (overlay) overlay.style.display = 'none';
+
+  // Draw chart gridlines
+  ctx.strokeStyle = 'rgba(0, 240, 255, 0.08)';
+  ctx.lineWidth = 1;
+  const stepsY = 4;
+  for (let i = 0; i <= stepsY; i++) {
+    const y = (height / stepsY) * i;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+
+  drawLineSeries(ctx, h.temp, 0, 50, '#00f0ff', width, height);
+  drawLineSeries(ctx, h.humidity, 0, 100, '#00f59b', width, height);
+  drawLineSeries(ctx, h.light, 0, 100, '#ffaa00', width, height);
+  drawLineSeries(ctx, h.distance, 0, 300, '#ff3366', width, height);
 }
 
-function pushTelemetryHistory() {
+function drawLineSeries(ctx, data, minVal, maxVal, color, width, height) {
+  const len = data.length;
+  if (len < 2) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 6;
+
+  ctx.beginPath();
+  for (let i = 0; i < len; i++) {
+    const x = (width / (len - 1)) * i;
+    const val = data[i] !== null ? data[i] : minVal;
+    const normalized = Math.max(0, Math.min(1, (val - minVal) / (maxVal - minVal)));
+    const y = height - (normalized * (height - 20) + 10);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+function pushTelemetryPoint() {
+  if (!xenoxState.hasData) return;
   const now = new Date().toLocaleTimeString([], { hour12: false });
   const h = xenoxState.history;
   h.timestamps.push(now);
@@ -614,71 +794,168 @@ function pushTelemetryHistory() {
     h.distance.shift();
   }
 
-  drawTelemetryChart();
+  if (xenoxState.activeTab === 'tab-telemetry') {
+    drawTelemetryChart();
+  }
 }
 
 /* ============================================================================
-   CANVAS CHART VISUALIZER
+   HARDWARE & REST API INTEGRATION
    ============================================================================ */
-function drawTelemetryChart() {
-  const canvas = document.getElementById('telemetry-canvas');
-  if (!canvas) return;
-  const ctx = canvas.getContext('2d');
-  const width = canvas.width = canvas.parentElement.clientWidth;
-  const height = canvas.height = canvas.parentElement.clientHeight;
+async function syncWithHardwareGateway() {
+  const banner = document.getElementById('gateway-banner');
+  const bannerText = document.getElementById('banner-text-block');
+  const pingBadge = document.getElementById('banner-ping-badge');
+  const hwStatus = document.getElementById('sidebar-hw-status');
+  const hwPort = document.getElementById('sidebar-hw-port');
+  const beacon = document.getElementById('sidebar-beacon');
 
-  ctx.clearRect(0, 0, width, height);
+  const startTime = performance.now();
 
-  const h = xenoxState.history;
-  const len = h.timestamps.length;
-  if (len < 2) return;
+  try {
+    const res = await fetch(`${xenoxState.connection.gatewayUrl}/api/status`, { cache: 'no-store' });
+    const latency = Math.round(performance.now() - startTime);
 
-  // Grid
-  ctx.strokeStyle = 'rgba(0, 240, 255, 0.08)';
-  ctx.lineWidth = 1;
-  const stepsY = 4;
-  for (let i = 0; i <= stepsY; i++) {
-    const y = (height / stepsY) * i;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(width, y);
-    ctx.stroke();
+    if (res.ok) {
+      const data = await res.json();
+      xenoxState.connection.online = true;
+      xenoxState.connection.hardwareConnected = data.hardware_connected;
+      xenoxState.connection.serialPort = data.serial_port;
+      xenoxState.connection.latencyMs = latency;
+
+      if (data.has_data === true || (data.temp !== null && data.temp !== undefined)) {
+        xenoxState.hasData = true;
+
+        // Apply incoming real sensor readings
+        if (data.temp !== null && data.temp !== undefined) xenoxState.env.temp = data.temp;
+        if (data.hum !== null && data.hum !== undefined) xenoxState.env.humidity = data.hum;
+        if (data.light !== null && data.light !== undefined) xenoxState.env.lightPct = data.light;
+        if (data.dist !== null && data.dist !== undefined) xenoxState.env.distanceCm = data.dist;
+        if (data.motion !== undefined) {
+          xenoxState.env.pirMotion = Boolean(data.motion);
+          if (xenoxState.env.pirMotion) {
+            xenoxState.env.pirHoldRemaining = xenoxState.thresholds.pirTimeout;
+          }
+        }
+        if (data.fan !== undefined) xenoxState.relays.fan.active = Boolean(data.fan);
+        if (data.lamp !== undefined) xenoxState.relays.lamp.active = Boolean(data.lamp);
+        if (data.mode) xenoxState.mode = data.mode;
+
+        // Banner Connected State
+        if (banner) {
+          banner.className = 'gateway-banner banner-connected';
+          if (bannerText) {
+            bannerText.innerHTML = `<strong>🟢 Python Gateway Connected &amp; Streaming</strong> — Hardware link active on <code class="banner-code">${data.serial_port || 'USB Serial'}</code> at 115200 Baud. Real-time telemetry live.`;
+          }
+          if (pingBadge) {
+            pingBadge.textContent = `${latency}ms · ACTIVE`;
+            pingBadge.style.color = 'var(--green)';
+          }
+        }
+
+        // Sidebar Hardware Pill
+        if (hwStatus) {
+          hwStatus.textContent = data.hardware_connected ? 'ARDUINO CONNECTED' : 'VIRTUAL HARDWARE';
+          hwStatus.style.color = data.hardware_connected ? 'var(--green)' : 'var(--cyan)';
+        }
+        if (hwPort) {
+          hwPort.textContent = data.serial_port ? `Port: ${data.serial_port} (115200 Baud)` : 'Port: Simulated Bus (115200)';
+        }
+        if (beacon) {
+          beacon.className = 'status-beacon beacon-online';
+        }
+
+        pushTelemetryPoint();
+      } else {
+        // Python server is running, but has_data is False (awaiting Arduino serial packet)
+        xenoxState.hasData = false;
+        if (banner) {
+          banner.className = 'gateway-banner banner-waiting';
+          if (bannerText) {
+            bannerText.innerHTML = `<strong>🟡 Python Gateway Active (${data.serial_port || 'Awaiting Serial'})</strong> — Gateway running. Standby until first Arduino serial packet arrives.`;
+          }
+          if (pingBadge) {
+            pingBadge.textContent = `${latency}ms · STANDBY`;
+            pingBadge.style.color = 'var(--amber)';
+          }
+        }
+
+        if (hwStatus) {
+          hwStatus.textContent = 'GATEWAY ACTIVE';
+          hwStatus.style.color = 'var(--amber)';
+        }
+        if (hwPort) {
+          hwPort.textContent = 'Awaiting Arduino UNO...';
+        }
+        if (beacon) {
+          beacon.className = 'status-beacon beacon-offline';
+        }
+      }
+    }
+  } catch (e) {
+    // GATEWAY IS OFFLINE — STRICT ZERO READINGS POLICY
+    // Do NOT jitter or inject fake numbers!
+    xenoxState.connection.online = false;
+    xenoxState.hasData = false;
+
+    if (banner) {
+      banner.className = 'gateway-banner banner-offline';
+      if (bannerText) {
+        bannerText.innerHTML = `<strong>🔴 Python Gateway Offline</strong> — No raw readings will display until the Python file executes. Start <code class="banner-code">python server.py</code> to connect.`;
+      }
+      if (pingBadge) {
+        pingBadge.textContent = 'OFFLINE';
+        pingBadge.style.color = 'var(--red)';
+      }
+    }
+
+    if (hwStatus) {
+      hwStatus.textContent = 'GATEWAY OFFLINE';
+      hwStatus.style.color = 'var(--red)';
+    }
+    if (hwPort) {
+      hwPort.textContent = 'Run: python server.py';
+    }
+    if (beacon) {
+      beacon.className = 'status-beacon beacon-offline';
+    }
   }
 
-  // Draw Series: Temperature (°C scaled 0 - 50)
-  drawLineSeries(ctx, h.temp, 0, 50, '#00f0ff', width, height);
-
-  // Draw Series: Humidity (% scaled 0 - 100)
-  drawLineSeries(ctx, h.humidity, 0, 100, '#00f59b', width, height);
-
-  // Draw Series: Light (% scaled 0 - 100)
-  drawLineSeries(ctx, h.light, 0, 100, '#ffaa00', width, height);
-
-  // Draw Series: Clearance (cm scaled 0 - 300)
-  drawLineSeries(ctx, h.distance, 0, 300, '#ff3366', width, height);
+  renderAll();
 }
 
-function drawLineSeries(ctx, data, minVal, maxVal, color, width, height) {
-  const len = data.length;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
-  ctx.shadowColor = color;
-  ctx.shadowBlur = 6;
+async function apiSetRelay(appliance, state) {
+  try {
+    await fetch(`${xenoxState.connection.gatewayUrl}/api/relay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appliance, state })
+    });
+  } catch (e) {}
+}
 
-  ctx.beginPath();
-  for (let i = 0; i < len; i++) {
-    const x = (width / (len - 1)) * i;
-    const normalized = Math.max(0, Math.min(1, (data[i] - minVal) / (maxVal - minVal)));
-    const y = height - (normalized * (height - 20) + 10);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
-  ctx.shadowBlur = 0;
+async function apiSetMode(mode) {
+  try {
+    await fetch(`${xenoxState.connection.gatewayUrl}/api/mode`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode })
+    });
+  } catch (e) {}
+}
+
+async function apiSetThresholds() {
+  try {
+    await fetch(`${xenoxState.connection.gatewayUrl}/api/thresholds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(xenoxState.thresholds)
+    });
+  } catch (e) {}
 }
 
 /* ============================================================================
-   USER ACTIONS & FACILITY PROFILES
+   USER ACTIONS & CONTROLS
    ============================================================================ */
 function setMasterMode(mode) {
   xenoxState.mode = mode;
@@ -688,7 +965,8 @@ function setMasterMode(mode) {
   document.getElementById('btn-master-auto')?.classList.toggle('active', mode === 'auto');
   document.getElementById('btn-master-manual')?.classList.toggle('active', mode === 'manual');
 
-  logEvent('System Mode', `Operating mode set to ${mode.toUpperCase()}`, mode === 'auto' ? 'Building Automation Logic Active' : 'Facility Manager Manual Override');
+  logEvent('System Mode', `Operating mode set to ${mode.toUpperCase()}`, mode === 'auto' ? 'Automated Building Logic' : 'Manager Manual Override');
+  apiSetMode(mode);
   renderAll();
 }
 
@@ -705,6 +983,7 @@ function toggleRelayManual(appliance) {
     setApplianceMode(appliance, 'manual');
   }
   xenoxState.relays[appliance].active = !xenoxState.relays[appliance].active;
+  apiSetRelay(appliance, xenoxState.relays[appliance].active);
   renderAll();
 }
 
@@ -712,6 +991,7 @@ function triggerPirMotionPulse() {
   xenoxState.env.pirMotion = true;
   xenoxState.env.pirHoldRemaining = xenoxState.thresholds.pirTimeout;
   logEvent('PIR Sensor', `Occupancy registered (${xenoxState.thresholds.pirTimeout}s window)`, 'Room Occupied');
+  fetch(`${xenoxState.connection.gatewayUrl}/api/motion`, { method: 'POST' }).catch(() => {});
   renderAll();
 }
 
@@ -724,74 +1004,31 @@ function clearPirMotionManual() {
 
 function onFacilityZoneChange(zone) {
   xenoxState.activeZone = zone;
-  const tag = document.getElementById('zone-tag-display');
-  const zoneNames = {
-    hotel: 'HOTEL SUITE 402 · ACTIVE',
-    hospital: 'HOSPITAL WARD 3B · ACTIVE',
-    office: 'CORP CONF ROOM A · ACTIVE',
-    commercial: 'COMMERCIAL CORRIDOR · ACTIVE'
-  };
-  if (tag) tag.textContent = zoneNames[zone] || 'ZONE ACTIVE';
   applyFacilityProfile(zone);
+  fetch(`${xenoxState.connection.gatewayUrl}/api/zone`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ zone })
+  }).catch(() => {});
 }
 
 function applyFacilityProfile(name) {
   xenoxState.activeProfile = name;
   const profiles = {
-    hotel: {
-      temp: 24.5,
-      humidity: 48,
-      lightPct: 35,
-      distanceCm: 180,
-      pirMotion: true,
-      pirHold: 30,
-      setpointTemp: 25.0,
-      title: 'Hotel Guest Comfort'
-    },
-    hospital: {
-      temp: 22.0,
-      humidity: 50,
-      lightPct: 20,
-      distanceCm: 140,
-      pirMotion: true,
-      pirHold: 60,
-      setpointTemp: 23.0,
-      title: 'Hospital Clinical Care'
-    },
-    office: {
-      temp: 21.5,
-      humidity: 44,
-      lightPct: 75,
-      distanceCm: 220,
-      pirMotion: true,
-      pirHold: 45,
-      setpointTemp: 22.5,
-      title: 'Corporate Meeting'
-    },
-    nightEco: {
-      temp: 27.0,
-      humidity: 52,
-      lightPct: 8,
-      distanceCm: 290,
-      pirMotion: false,
-      pirHold: 0,
-      setpointTemp: 29.0,
-      title: 'Off-Peak Energy Saver'
-    }
+    hotel: { setpointTemp: 25.0, lightThresh: 40, distLimit: 50, pirHold: 30, title: 'Hotel Guest Comfort' },
+    hospital: { setpointTemp: 23.0, lightThresh: 50, distLimit: 60, pirHold: 60, title: 'Hospital Clinical Care' },
+    office: { setpointTemp: 22.5, lightThresh: 60, distLimit: 40, pirHold: 45, title: 'Corporate Meeting' },
+    nightEco: { setpointTemp: 29.0, lightThresh: 25, distLimit: 30, pirHold: 15, title: 'Off-Peak Energy Saver' }
   };
 
   const p = profiles[name];
   if (!p) return;
 
-  xenoxState.env.temp = p.temp;
-  xenoxState.env.humidity = p.humidity;
-  xenoxState.env.lightPct = p.lightPct;
-  xenoxState.env.distanceCm = p.distanceCm;
-  xenoxState.env.pirMotion = p.pirMotion;
-  xenoxState.env.pirHoldRemaining = p.pirHold;
   xenoxState.thresholds.temp = p.setpointTemp;
+  xenoxState.thresholds.light = p.lightThresh;
+  xenoxState.thresholds.distance = p.distLimit;
+  xenoxState.thresholds.pirTimeout = p.pirHold;
 
-  // Update UI preset chips
   ['hotel', 'hospital', 'office', 'nightEco'].forEach(id => {
     document.getElementById(`preset-${id}`)?.classList.toggle('active', id === name);
   });
@@ -803,13 +1040,11 @@ function applyFacilityProfile(name) {
   if (sliderThreshTemp) sliderThreshTemp.value = p.setpointTemp;
   if (numThreshTemp) numThreshTemp.value = p.setpointTemp;
 
-  logEvent('Profile Applied', `Loaded "${p.title}" profile`, 'Setpoints Reconfigured');
+  logEvent('Profile Applied', `Configured "${p.title}" setpoints`, 'Setpoints Configured');
+  apiSetThresholds();
   renderAll();
 }
 
-/* ============================================================================
-   THRESHOLD CALIBRATION SYNC
-   ============================================================================ */
 function updateThreshold(key, val) {
   const num = parseFloat(val);
   if (isNaN(num)) return;
@@ -824,140 +1059,15 @@ function updateThreshold(key, val) {
   if (display) display.textContent = `${num}${key === 'temp' ? '°C' : (key === 'light' ? '%' : (key === 'distance' ? 'cm' : 's'))}`;
 
   logEvent('Setpoint', `Setpoint ${key} updated to ${num}`, 'Applied to Controller');
+  apiSetThresholds();
   renderAll();
 }
 
 function resetThresholds() {
-  updateThreshold('temp', 28.0);
+  updateThreshold('temp', 25.0);
   updateThreshold('light', 40);
   updateThreshold('distance', 50);
   updateThreshold('pirTimeout', 30);
-}
-
-/* ============================================================================
-   CODE EXPORT GENERATORS (ARDUINO INO)
-   ============================================================================ */
-function getArduinoSketchCode() {
-  return `/*
- * XENOX SMART AUTOMATION SYSTEM — FIRMWARE SKETCH
- * Target: Arduino UNO (ATmega328P)
- * Pins:
- *   D2: DHT11 Sensor (Temperature & Humidity)
- *   D3: PIR Motion Sensor (Occupancy)
- *   A0: LDR Light Sensor (Daylight)
- *   D6: HC-SR04 Trigger Pin (Clearance)
- *   D7: HC-SR04 Echo Pin
- *   D8: Relay Channel 1 (Fan / FCU)
- *   D9: Relay Channel 2 (Zone Lighting)
- *   D13: Status LED / Heartbeat
- */
-
-#include <DHT.h>
-
-#define DHTPIN 2
-#define DHTTYPE DHT11
-#define PIR_PIN 3
-#define LDR_PIN A0
-#define TRIG_PIN 6
-#define ECHO_PIN 7
-#define RELAY_FAN 8
-#define RELAY_LAMP 9
-#define STATUS_LED 13
-
-DHT dht(DHTPIN, DHTTYPE);
-
-// Configured Setpoints from XENOX Facility Console
-const float TEMP_THRESHOLD_C = ${xenoxState.thresholds.temp.toFixed(1)};
-const int   LDR_THRESHOLD    = ${Math.round((xenoxState.thresholds.light / 100) * 1023)}; // ${xenoxState.thresholds.light}%
-const long  DOORWAY_LIMIT    = ${xenoxState.thresholds.distance}; // cm
-const unsigned long PIR_HOLD_MS = ${xenoxState.thresholds.pirTimeout * 1000}UL;
-
-unsigned long lastMotionTime = 0;
-bool manualOverride = false;
-bool fanManualState = false;
-bool lampManualState = false;
-
-void setup() {
-  Serial.begin(115200);
-  dht.begin();
-
-  pinMode(PIR_PIN, INPUT);
-  pinMode(TRIG_PIN, OUTPUT);
-  pinMode(ECHO_PIN, INPUT);
-  pinMode(RELAY_FAN, OUTPUT);
-  pinMode(RELAY_LAMP, OUTPUT);
-  pinMode(STATUS_LED, OUTPUT);
-
-  // Relay active LOW trigger initialization (OFF)
-  digitalWrite(RELAY_FAN, HIGH);
-  digitalWrite(RELAY_LAMP, HIGH);
-  digitalWrite(STATUS_LED, HIGH);
-
-  Serial.println("{\\"system\\":\\"XENOX BMS\\",\\"baud\\":115200}");
-}
-
-long readDistanceCm() {
-  digitalWrite(TRIG_PIN, LOW);
-  delayMicroseconds(2);
-  digitalWrite(TRIG_PIN, HIGH);
-  delayMicroseconds(10);
-  digitalWrite(TRIG_PIN, LOW);
-  long duration = pulseIn(ECHO_PIN, HIGH, 25000);
-  if (duration == 0) return 400; // timeout/out of range
-  return duration * 0.034 / 2;
-}
-
-void loop() {
-  float temp = dht.readTemperature();
-  float hum = dht.readHumidity();
-  int ldrAdc = analogRead(LDR_PIN);
-  int lightPct = map(ldrAdc, 0, 1023, 0, 100);
-  bool motion = digitalRead(PIR_PIN) == HIGH;
-  long distanceCm = readDistanceCm();
-
-  if (motion) {
-    lastMotionTime = millis();
-  }
-  bool occupied = (millis() - lastMotionTime) < PIR_HOLD_MS;
-
-  // Process Incoming Serial Command from Building Server
-  if (Serial.available() > 0) {
-    String cmd = Serial.readStringUntil('\\n');
-    cmd.trim();
-    if (cmd == "FAN_ON") { manualOverride = true; fanManualState = true; }
-    else if (cmd == "FAN_OFF") { manualOverride = true; fanManualState = false; }
-    else if (cmd == "LAMP_ON") { manualOverride = true; lampManualState = true; }
-    else if (cmd == "LAMP_OFF") { manualOverride = true; lampManualState = false; }
-    else if (cmd == "AUTO") { manualOverride = false; }
-  }
-
-  // Automation Logic: Cooling & Lighting
-  bool fanState = manualOverride ? fanManualState : (temp >= TEMP_THRESHOLD_C);
-  bool lampState = manualOverride ? lampManualState : (occupied && lightPct < ${xenoxState.thresholds.light});
-
-  digitalWrite(RELAY_FAN, fanState ? LOW : HIGH);
-  digitalWrite(RELAY_LAMP, lampState ? LOW : HIGH);
-
-  // Output Telemetry JSON Stream to USB Serial
-  Serial.print("{\\"temp\\":"); Serial.print(temp);
-  Serial.print(",\\"hum\\":"); Serial.print(hum);
-  Serial.print(",\\"light\\":"); Serial.print(lightPct);
-  Serial.print(",\\"motion\\":"); Serial.print(motion ? "true" : "false");
-  Serial.print(",\\"dist\\":"); Serial.print(distanceCm);
-  Serial.print(",\\"fan\\":"); Serial.print(fanState ? "true" : "false");
-  Serial.print(",\\"lamp\\":"); Serial.print(lampState ? "true" : "false");
-  Serial.println("}");
-
-  delay(1000);
-}`;
-}
-
-function copyCodeToClipboard(elementId) {
-  const el = document.getElementById(elementId);
-  if (!el) return;
-  navigator.clipboard.writeText(el.textContent).then(() => {
-    alert('Firmware code copied to clipboard successfully!');
-  });
 }
 
 /* ============================================================================
@@ -968,18 +1078,19 @@ document.addEventListener('DOMContentLoaded', () => {
     window.lucide.createIcons();
   }
 
-  // Seed history points
-  for (let i = 20; i >= 0; i--) {
-    const t = new Date(Date.now() - i * 1500).toLocaleTimeString([], { hour12: false });
-    xenoxState.history.timestamps.push(t);
-    xenoxState.history.temp.push(xenoxState.env.temp + (Math.random() - 0.5) * 0.4);
-    xenoxState.history.humidity.push(xenoxState.env.humidity + (Math.random() - 0.5) * 1.5);
-    xenoxState.history.light.push(xenoxState.env.lightPct + (Math.random() - 0.5) * 3);
-    xenoxState.history.distance.push(xenoxState.env.distanceCm + (Math.random() - 0.5) * 5);
-  }
+  // NO fake history seeded! Clean startup until python server.py executes.
+  xenoxState.history.timestamps = [];
+  xenoxState.history.temp = [];
+  xenoxState.history.humidity = [];
+  xenoxState.history.light = [];
+  xenoxState.history.distance = [];
 
-  logEvent('XENOX BMS', 'Building Management Controller Boot Complete', 'Sensors & Relays Online');
+  logEvent('XENOX BMS', 'Building Management Dashboard Initialized', 'Standby');
 
-  simLoopTimer = setInterval(tickSimulation, 1200);
+  // Render initial standby state (all '--.-' / 'WAITING FEED')
   renderAll();
+
+  // Immediate initial check, then poll every 1000ms
+  syncWithHardwareGateway();
+  setInterval(syncWithHardwareGateway, 1000);
 });

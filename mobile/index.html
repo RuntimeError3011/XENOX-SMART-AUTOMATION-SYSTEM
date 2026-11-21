@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#070d19">
+  <meta name="theme-color" content="#060b16">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>XENOX Mobile — Facility &amp; Room Manager</title>
+  <title>XENOX Android — Facility Building Manager</title>
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -26,7 +26,7 @@
 
   <div class="mobile-app-shell">
     
-    <!-- Phone Top Status Bar -->
+    <!-- Phone Top Android System Bar -->
     <div class="mobile-system-bar">
       <span id="mobile-clock">09:41</span>
       <div class="system-icons">
@@ -36,191 +36,562 @@
       </div>
     </div>
 
-    <!-- Mobile App Header -->
+    <!-- Mobile Android App Bar -->
     <header class="mobile-header">
       <div class="brand-row">
         <img src="assets/xenox-logo.png" alt="XENOX" class="brand-logo-small">
         <div class="brand-text-col">
           <span class="brand-name">XENOX</span>
-          <span class="brand-role">Facility Mobile</span>
+          <span class="brand-role">Facility Mobile BMS</span>
         </div>
       </div>
 
-      <div class="header-badge">
-        <span class="beacon-dot"></span>
-        <span>CONNECTED</span>
+      <div class="header-right-actions">
+        <!-- Live Gateway Status Pill -->
+        <div class="header-badge badge-offline" id="m-header-hw-pill" onclick="switchMobileView('view-settings')" title="Click to view Gateway Settings">
+          <span class="beacon-dot" id="m-beacon-dot"></span>
+          <span id="m-hw-status-text">GATEWAY OFFLINE</span>
+        </div>
+
+        <!-- User Profile Quick Icon -->
+        <button type="button" class="btn-avatar-icon" onclick="switchMobileView('view-profiles')" title="View Active Profile">
+          <span id="m-top-avatar-initials">MV</span>
+        </button>
       </div>
     </header>
+
+    <!-- Gateway Notice Banner (Prominent warning when server.py is offline) -->
+    <div class="mobile-gateway-alert" id="m-gateway-alert">
+      <div class="alert-icon-wrap">
+        <i data-lucide="alert-triangle" style="width:18px;height:18px;"></i>
+      </div>
+      <div class="alert-text-wrap">
+        <strong id="m-alert-title">Python Gateway Offline</strong>
+        <span id="m-alert-msg">Execute <code>python server.py</code> to stream live hardware telemetry.</span>
+      </div>
+    </div>
 
     <!-- Zone Selector Strip -->
     <div class="mobile-zone-strip">
       <div style="display:flex; align-items:center; gap:6px;">
-        <i data-lucide="map-pin" style="width:13px;height:13px;color:var(--cyan);"></i>
-        <select class="zone-selector-select" onchange="selectMobileZone(this.value)">
+        <i data-lucide="building" style="width:14px;height:14px;color:var(--cyan);"></i>
+        <select class="zone-selector-select" id="m-zone-select" onchange="selectMobileZone(this.value)">
           <option value="hotel">🏨 Hotel Suite 402</option>
           <option value="hospital">🏥 Hospital Ward 3B</option>
           <option value="office">🏢 Corporate Conf A</option>
-          <option value="night">🌙 Off-Peak Energy Zone</option>
+          <option value="night">🌙 Eco Energy Zone</option>
         </select>
       </div>
-      <span style="font-family:var(--font-mono); font-size:0.65rem; color:var(--text-dim);">NODE UNO #1</span>
+      <span style="font-family:var(--font-mono); font-size:0.65rem; color:var(--text-dim);" id="m-node-label">PORT: -- · 115200</span>
     </div>
 
-    <!-- Scrollable Content Screen -->
+    <!-- Scrollable Main Content -->
     <main class="mobile-content">
 
-      <!-- Section 1: Environment Overview (Matches Architecture Diagram) -->
-      <div>
-        <div class="section-tag">Environment Overview</div>
-        
-        <div class="mobile-card">
-          <div class="dual-gauge-row">
-            <!-- Temperature Gauge Cell -->
-            <div class="gauge-cell">
-              <svg class="gauge-svg-mobile" viewBox="0 0 90 90">
-                <circle class="gauge-bg-mobile" cx="45" cy="45" r="37.5"></circle>
-                <circle class="gauge-fill-mobile" id="m-gauge-temp" cx="45" cy="45" r="37.5"></circle>
-              </svg>
-              <div class="gauge-text-overlay">
-                <span class="gauge-val-big" id="m-val-temp">22°C</span>
-                <span class="gauge-sub-pill" id="m-pill-temp-comfort">Temp: Optimal</span>
+      <!-- ================================================================== -->
+      <!-- VIEW 1: HOME / OVERVIEW                                            -->
+      <!-- ================================================================== -->
+      <div class="mobile-view active" id="view-overview">
+        <!-- Environment Overview (Matches Architecture Diagram) -->
+        <div>
+          <div class="section-tag">Environment Overview (DHT11)</div>
+          <div class="mobile-card">
+            <div class="dual-gauge-row">
+              <!-- Temp Gauge -->
+              <div class="gauge-cell">
+                <svg class="gauge-svg-mobile" viewBox="0 0 90 90">
+                  <circle class="gauge-bg-mobile" cx="45" cy="45" r="37.5"></circle>
+                  <circle class="gauge-fill-mobile" id="m-gauge-temp" cx="45" cy="45" r="37.5" style="stroke-dashoffset: 235;"></circle>
+                </svg>
+                <div class="gauge-text-overlay">
+                  <span class="gauge-val-big" id="m-val-temp">--.-°C</span>
+                  <span class="gauge-sub-pill" id="m-pill-temp-comfort">WAITING FEED</span>
+                </div>
               </div>
-            </div>
 
-            <!-- Humidity Gauge Cell -->
-            <div class="gauge-cell">
-              <svg class="gauge-svg-mobile" viewBox="0 0 90 90">
-                <circle class="gauge-bg-mobile" cx="45" cy="45" r="37.5"></circle>
-                <circle class="gauge-fill-mobile green" id="m-gauge-hum" cx="45" cy="45" r="37.5"></circle>
-              </svg>
-              <div class="gauge-text-overlay">
-                <span class="gauge-val-big" id="m-val-hum" style="color:var(--green);">45%</span>
-                <span class="gauge-sub-pill" id="m-pill-hum-comfort">Hum: Normal</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Section 2: Security & Proximity (Matches Architecture Diagram) -->
-      <div>
-        <div class="section-tag">Security &amp; Proximity</div>
-
-        <div class="mobile-card">
-          <div class="proximity-row">
-            <!-- Proximity Bubble -->
-            <div class="stat-bubble">
-              <div class="bubble-title">Proximity Clearance</div>
-              <div class="bubble-metric" id="m-val-dist">150 cm</div>
-              <div class="bubble-badge active-green">
-                <i data-lucide="check" style="width:11px;height:11px;"></i> Entry Clear
-              </div>
-            </div>
-
-            <!-- Motion Status Bubble -->
-            <div class="stat-bubble">
-              <div class="bubble-title">Motion Occupancy</div>
-              <div class="bubble-badge active-amber" id="m-val-motion" style="font-size:1rem; margin:6px 0;">
-                DETECTED
-              </div>
-              <div style="font-family:var(--font-mono); font-size:0.62rem; color:var(--text-dim);" id="m-val-last-motion">
-                Last: 10:30:05 AM
+              <!-- Humidity Gauge -->
+              <div class="gauge-cell">
+                <svg class="gauge-svg-mobile" viewBox="0 0 90 90">
+                  <circle class="gauge-bg-mobile" cx="45" cy="45" r="37.5"></circle>
+                  <circle class="gauge-fill-mobile green" id="m-gauge-hum" cx="45" cy="45" r="37.5" style="stroke-dashoffset: 235;"></circle>
+                </svg>
+                <div class="gauge-text-overlay">
+                  <span class="gauge-val-big" id="m-val-hum" style="color:var(--green);">--%</span>
+                  <span class="gauge-sub-pill" id="m-pill-hum-comfort">WAITING FEED</span>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Section 3: Controls & Automation (Matches Architecture Diagram) -->
-      <div>
-        <div class="section-tag">Controls &amp; Automation</div>
-
-        <div class="controls-grid">
-          <!-- Fan Control Tile -->
-          <div class="control-tile is-energized-fan" id="m-tile-fan">
-            <div class="tile-left">
-              <div class="tile-icon-box">
-                <i data-lucide="fan" id="m-icon-fan" class="spinning-fan-icon" style="width:22px;height:22px;"></i>
+        <!-- Security & Proximity -->
+        <div>
+          <div class="section-tag">Security &amp; Proximity (HC-SR04 &amp; PIR)</div>
+          <div class="mobile-card">
+            <div class="proximity-row">
+              <div class="stat-bubble">
+                <div class="bubble-title">Doorway Clearance</div>
+                <div class="bubble-metric" id="m-val-dist">-- cm</div>
+                <div class="bubble-badge" id="m-badge-dist">
+                  <i data-lucide="radio" style="width:11px;height:11px;"></i> WAITING FEED
+                </div>
               </div>
-              <div class="tile-info">
-                <span class="tile-name">Climate Fan</span>
-                <span class="tile-status-text" id="m-text-fan-status">Active · 75W (75 CFM)</span>
-              </div>
-            </div>
 
-            <div class="tile-right-controls">
-              <button type="button" class="mode-pill-mini" id="m-pill-fan-mode" onclick="toggleFanMode()">
-                AUTO
-              </button>
-              <button type="button" class="power-btn-round on-fan" id="m-btn-fan-power" onclick="toggleFanPower()" title="Toggle Fan">
-                <i data-lucide="power" style="width:18px;height:18px;"></i>
-              </button>
-            </div>
-          </div>
-
-          <!-- Room Lamp Control Tile -->
-          <div class="control-tile" id="m-tile-lamp">
-            <div class="tile-left">
-              <div class="tile-icon-box">
-                <i data-lucide="lightbulb" style="width:22px;height:22px;"></i>
+              <div class="stat-bubble">
+                <div class="bubble-title">Motion Occupancy</div>
+                <div class="bubble-badge" id="m-val-motion" style="font-size:0.95rem; margin:6px 0;">
+                  STANDBY
+                </div>
+                <div style="font-family:var(--font-mono); font-size:0.65rem; color:var(--text-dim);" id="m-val-last-motion">
+                  Awaiting feed
+                </div>
               </div>
-              <div class="tile-info">
-                <span class="tile-name">Room Lighting</span>
-                <span class="tile-status-text" id="m-text-lamp-status">Standby · 0W</span>
-              </div>
-            </div>
-
-            <div class="tile-right-controls">
-              <button type="button" class="mode-pill-mini" id="m-pill-lamp-mode" onclick="toggleLampMode()">
-                AUTO
-              </button>
-              <button type="button" class="power-btn-round" id="m-btn-lamp-power" onclick="toggleLampPower()" title="Toggle Lighting">
-                <i data-lucide="power" style="width:18px;height:18px;"></i>
-              </button>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Quick Facility Profile Buttons -->
-      <div>
-        <div class="section-tag">Quick Profiles</div>
-        <div class="facility-chips-scroll">
-          <button type="button" class="facility-chip-btn active" onclick="selectMobileZone('hotel')">🏨 Hotel Suite</button>
-          <button type="button" class="facility-chip-btn" onclick="selectMobileZone('hospital')">🏥 Hospital Ward</button>
-          <button type="button" class="facility-chip-btn" onclick="selectMobileZone('office')">🏢 Corporate Office</button>
-          <button type="button" class="facility-chip-btn" onclick="selectMobileZone('night')">🌙 Eco Setback</button>
+        <!-- Controls & Automation -->
+        <div>
+          <div class="section-tag">Controls &amp; Automation (2-Ch Relays)</div>
+          <div class="controls-grid">
+            <!-- Fan Relay Tile -->
+            <div class="control-tile" id="m-tile-fan">
+              <div class="tile-left">
+                <div class="tile-icon-box">
+                  <i data-lucide="fan" id="m-icon-fan" style="width:22px;height:22px;"></i>
+                </div>
+                <div class="tile-info">
+                  <span class="tile-name">Climate Fan / FCU</span>
+                  <span class="tile-status-text" id="m-text-fan-status">Standby · 0W</span>
+                </div>
+              </div>
+
+              <div class="tile-right-controls">
+                <button type="button" class="mode-pill-mini" id="m-pill-fan-mode" onclick="toggleFanMode()">
+                  AUTO
+                </button>
+                <button type="button" class="power-btn-round" id="m-btn-fan-power" onclick="toggleFanPower()" title="Toggle Fan">
+                  <i data-lucide="power" style="width:18px;height:18px;"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Lamp Relay Tile -->
+            <div class="control-tile" id="m-tile-lamp">
+              <div class="tile-left">
+                <div class="tile-icon-box">
+                  <i data-lucide="lightbulb" style="width:22px;height:22px;"></i>
+                </div>
+                <div class="tile-info">
+                  <span class="tile-name">Room Lighting</span>
+                  <span class="tile-status-text" id="m-text-lamp-status">Standby · 0W</span>
+                </div>
+              </div>
+
+              <div class="tile-right-controls">
+                <button type="button" class="mode-pill-mini" id="m-pill-lamp-mode" onclick="toggleLampMode()">
+                  AUTO
+                </button>
+                <button type="button" class="power-btn-round" id="m-btn-lamp-power" onclick="toggleLampPower()" title="Toggle Lighting">
+                  <i data-lucide="power" style="width:18px;height:18px;"></i>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <!-- Quick Motion Simulation Trigger for testing -->
-      <div style="margin-top:4px;">
-        <button type="button" class="btn btn-outline" style="width:100%; font-size:0.8rem; padding:10px; border-radius:var(--radius-sm);" onclick="triggerMobileMotion()">
+        <!-- Facility Preset Chips -->
+        <div>
+          <div class="section-tag">Quick Room Profiles</div>
+          <div class="facility-chips-scroll">
+            <button type="button" class="facility-chip-btn active" id="m-chip-hotel" onclick="selectMobileZone('hotel')">🏨 Hotel Comfort</button>
+            <button type="button" class="facility-chip-btn" id="m-chip-hospital" onclick="selectMobileZone('hospital')">🏥 Hospital Ward</button>
+            <button type="button" class="facility-chip-btn" id="m-chip-office" onclick="selectMobileZone('office')">🏢 Corporate Office</button>
+            <button type="button" class="facility-chip-btn" id="m-chip-night" onclick="selectMobileZone('night')">🌙 Eco Setback</button>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-outline" style="width:100%; font-size:0.8rem; margin-top:6px;" onclick="triggerMobileMotion()">
           <i data-lucide="user-check" style="width:14px;height:14px;"></i> Register Walk-In Motion
+        </button>
+      </div>
+
+      <!-- ================================================================== -->
+      <!-- VIEW 2: DEDICATED CLIMATE CONTROL                                  -->
+      <!-- ================================================================== -->
+      <div class="mobile-view" id="view-climate">
+        <div class="section-tag">Ventilation &amp; Climate Unit</div>
+        
+        <div class="mobile-card" style="align-items:center; text-align:center; padding:24px 16px;">
+          <div class="fan-orb-wrapper" id="m-climate-fan-orb">
+            <i data-lucide="fan" id="m-climate-fan-icon" style="width:44px;height:44px;color:var(--cyan);"></i>
+          </div>
+          <div style="font-family:var(--font-brand); font-size:1.4rem; font-weight:700; color:#fff;" id="m-climate-fan-state">FAN STANDBY</div>
+          <div style="font-family:var(--font-mono); font-size:0.75rem; color:var(--text-muted); margin-top:2px;">Relay Channel 1 · Pin D8</div>
+          
+          <div style="display:flex; justify-content:center; gap:20px; width:100%; margin-top:16px; padding-top:14px; border-top:1px solid var(--border-subtle);">
+            <div>
+              <div style="font-size:0.65rem; color:var(--text-dim); text-transform:uppercase;">Room Temp</div>
+              <div style="font-family:var(--font-brand); font-size:1.3rem; font-weight:700; color:var(--cyan);" id="m-climate-temp-val">--.-°C</div>
+            </div>
+            <div>
+              <div style="font-size:0.65rem; color:var(--text-dim); text-transform:uppercase;">Power Draw</div>
+              <div style="font-family:var(--font-brand); font-size:1.3rem; font-weight:700; color:#fff;" id="m-climate-power-val">0 W</div>
+            </div>
+            <div>
+              <div style="font-size:0.65rem; color:var(--text-dim); text-transform:uppercase;">Line Volts</div>
+              <div style="font-family:var(--font-brand); font-size:1.3rem; font-weight:700; color:#fff;">220V</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Target Setpoint Slider -->
+        <div class="mobile-slider-box">
+          <div class="mobile-slider-head">
+            <span class="mobile-slider-title">Cooling Setpoint</span>
+            <span class="mobile-slider-val" id="m-climate-setpoint-label">25.0°C</span>
+          </div>
+          <p style="font-size:0.72rem; color:var(--text-muted);">Turns on fan coil unit when room temp exceeds setpoint</p>
+          <input type="range" min="18" max="35" step="0.5" value="25" id="m-climate-slider" oninput="updateMobileSetpoint(this.value)">
+        </div>
+
+        <div style="display:flex; gap:10px;">
+          <button type="button" class="btn btn-outline" style="flex:1;" onclick="toggleFanMode()">
+            <span id="m-climate-mode-text">Mode: AUTO</span>
+          </button>
+          <button type="button" class="btn btn-cyan" style="flex:1;" onclick="toggleFanPower()">
+            Manual Toggle
+          </button>
+        </div>
+      </div>
+
+      <!-- ================================================================== -->
+      <!-- VIEW 3: DEDICATED LIGHTING CONTROL                                 -->
+      <!-- ================================================================== -->
+      <div class="mobile-view" id="view-lighting">
+        <div class="section-tag">Zone Lighting &amp; Natural Light</div>
+
+        <div class="mobile-card" style="align-items:center; text-align:center; padding:24px 16px;">
+          <div class="lamp-orb-wrapper" id="m-light-orb">
+            <i data-lucide="lightbulb" id="m-light-orb-icon" style="width:40px;height:40px;color:var(--amber);"></i>
+          </div>
+          <div style="font-family:var(--font-brand); font-size:1.4rem; font-weight:700; color:#fff;" id="m-lighting-state">LIGHTING STANDBY</div>
+          <div style="font-family:var(--font-mono); font-size:0.75rem; color:var(--text-muted); margin-top:2px;">Relay Channel 2 · Pin D9</div>
+
+          <div style="display:flex; justify-content:center; gap:20px; width:100%; margin-top:16px; padding-top:14px; border-top:1px solid var(--border-subtle);">
+            <div>
+              <div style="font-size:0.65rem; color:var(--text-dim); text-transform:uppercase;">Daylight Level</div>
+              <div style="font-family:var(--font-brand); font-size:1.3rem; font-weight:700; color:var(--amber);" id="m-light-pct-val">--%</div>
+            </div>
+            <div>
+              <div style="font-size:0.65rem; color:var(--text-dim); text-transform:uppercase;">Illuminance</div>
+              <div style="font-family:var(--font-brand); font-size:1.3rem; font-weight:700; color:#fff;" id="m-light-lux-val">-- lx</div>
+            </div>
+            <div>
+              <div style="font-size:0.65rem; color:var(--text-dim); text-transform:uppercase;">Occupancy</div>
+              <div style="font-family:var(--font-brand); font-size:1.3rem; font-weight:700; color:var(--green);" id="m-light-occ-val">--</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mobile-slider-box">
+          <div class="mobile-slider-head">
+            <span class="mobile-slider-title">Darkness Trigger Limit</span>
+            <span class="mobile-slider-val" id="m-lighting-thresh-label">40%</span>
+          </div>
+          <p style="font-size:0.72rem; color:var(--text-muted);">Turns on lights when daylight falls below this threshold</p>
+          <input type="range" min="10" max="80" step="1" value="40" id="m-lighting-slider" oninput="updateMobileLightThresh(this.value)">
+        </div>
+
+        <div style="display:flex; gap:10px;">
+          <button type="button" class="btn btn-outline" style="flex:1;" onclick="toggleLampMode()">
+            <span id="m-lighting-mode-text">Mode: AUTO</span>
+          </button>
+          <button type="button" class="btn btn-cyan" style="flex:1;" onclick="toggleLampPower()">
+            Manual Toggle
+          </button>
+        </div>
+      </div>
+
+      <!-- ================================================================== -->
+      <!-- VIEW 4: PROFILES & LOGIN / ACCESS CONTROL                          -->
+      <!-- ================================================================== -->
+      <div class="mobile-view" id="view-profiles">
+        <div class="section-tag">Active User Profile &amp; Authentication</div>
+
+        <!-- Current Active Profile Card -->
+        <div class="mobile-card profile-card-hero">
+          <div class="profile-hero-top">
+            <div class="avatar-large" id="p-avatar-circle">
+              <span id="p-avatar-initials">MV</span>
+              <span class="avatar-online-dot"></span>
+            </div>
+            <div class="profile-hero-meta">
+              <div class="profile-hero-name" id="p-user-name">Marcus Vance, PE</div>
+              <div class="profile-hero-role" id="p-user-role">Chief Facility Engineer</div>
+              <span class="badge badge-optimal" id="p-tier-badge" style="margin-top:4px;">TIER 1 · FULL BMS ACCESS</span>
+            </div>
+          </div>
+
+          <div class="profile-details-grid">
+            <div class="profile-detail-cell">
+              <span class="profile-detail-label">Assigned Zones</span>
+              <strong class="profile-detail-val" id="p-user-zones">Hotel · Hospital · All</strong>
+            </div>
+            <div class="profile-detail-cell">
+              <span class="profile-detail-label">Session ID</span>
+              <strong class="profile-detail-val" id="p-session-id">#XNX-88219</strong>
+            </div>
+            <div class="profile-detail-cell">
+              <span class="profile-detail-label">Hardware Authorization</span>
+              <strong class="profile-detail-val" style="color:var(--green);" id="p-auth-status">Relay Overrides OK</strong>
+            </div>
+            <div class="profile-detail-cell">
+              <span class="profile-detail-label">Session Duration</span>
+              <strong class="profile-detail-val" id="p-session-time">Active (01:24)</strong>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:10px; margin-top:16px;">
+            <button type="button" class="btn btn-outline" style="flex:1; font-size:0.85rem;" onclick="openProfileSwitchModal()">
+              <i data-lucide="users" style="width:15px;height:15px;"></i> Switch Profile
+            </button>
+            <button type="button" class="btn btn-subtle" style="flex:1; font-size:0.85rem;" onclick="lockSession()">
+              <i data-lucide="lock" style="width:15px;height:15px;"></i> Lock Session
+            </button>
+          </div>
+        </div>
+
+        <!-- Fast Role Switcher Grid -->
+        <div class="section-tag" style="margin-top:16px;">Switch Facility Role</div>
+        <div class="role-switcher-list">
+
+          <!-- Role 1: Chief Engineer -->
+          <div class="role-item-card active" id="role-card-engineer" onclick="switchActiveRole('engineer')">
+            <div class="role-icon-box" style="background:rgba(0,240,255,0.12); color:var(--cyan);">
+              <i data-lucide="shield-check" style="width:20px;height:20px;"></i>
+            </div>
+            <div class="role-info-col">
+              <div class="role-title">Chief Facility Engineer</div>
+              <div class="role-desc">Full override authorization, setpoint calibration, hardware serial access.</div>
+            </div>
+            <div class="role-radio-check"><i data-lucide="check" style="width:14px;height:14px;"></i></div>
+          </div>
+
+          <!-- Role 2: Hospital Ward Supervisor -->
+          <div class="role-item-card" id="role-card-hospital" onclick="switchActiveRole('hospital')">
+            <div class="role-icon-box" style="background:rgba(0,245,155,0.12); color:var(--green);">
+              <i data-lucide="activity" style="width:20px;height:20px;"></i>
+            </div>
+            <div class="role-info-col">
+              <div class="role-title">Hospital Ward Supervisor</div>
+              <div class="role-desc">Clinical zone temp locks, ventilation sterilization, occupancy alerts.</div>
+            </div>
+            <div class="role-radio-check"><i data-lucide="check" style="width:14px;height:14px;"></i></div>
+          </div>
+
+          <!-- Role 3: Hotel Front Desk Manager -->
+          <div class="role-item-card" id="role-card-hotel" onclick="switchActiveRole('hotel')">
+            <div class="role-icon-box" style="background:rgba(255,170,0,0.12); color:var(--amber);">
+              <i data-lucide="concierge-bell" style="width:20px;height:20px;"></i>
+            </div>
+            <div class="role-info-col">
+              <div class="role-title">Hotel Front Desk Manager</div>
+              <div class="role-desc">Guest room climate comfort, keycard entrance clearance, eco setbacks.</div>
+            </div>
+            <div class="role-radio-check"><i data-lucide="check" style="width:14px;height:14px;"></i></div>
+          </div>
+
+          <!-- Role 4: Energy & ESG Auditor -->
+          <div class="role-item-card" id="role-card-auditor" onclick="switchActiveRole('auditor')">
+            <div class="role-icon-box" style="background:rgba(180,100,255,0.12); color:#b464ff;">
+              <i data-lucide="leaf" style="width:20px;height:20px;"></i>
+            </div>
+            <div class="role-info-col">
+              <div class="role-title">Energy &amp; ESG Auditor</div>
+              <div class="role-desc">Read-only monitoring, kilowatt-hour savings, Scope-2 CO₂ telemetry.</div>
+            </div>
+            <div class="role-radio-check"><i data-lucide="check" style="width:14px;height:14px;"></i></div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- ================================================================== -->
+      <!-- VIEW 5: SETTINGS & GATEWAY CONFIGURATION                           -->
+      <!-- ================================================================== -->
+      <div class="mobile-view" id="view-settings">
+        <div class="section-tag">Gateway Server Link</div>
+
+        <div class="mobile-card">
+          <label style="font-family:var(--font-mono); font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; display:block; margin-bottom:6px;">
+            Python Gateway Address (server.py)
+          </label>
+          <div class="input-with-btn">
+            <input type="text" class="setting-text-input" id="m-input-gateway-url" value="http://localhost:8000" placeholder="http://192.168.1.10:8000">
+            <button type="button" class="btn btn-outline" style="padding:8px 12px; font-size:0.8rem;" onclick="testGatewayPing()">
+              Test Ping
+            </button>
+          </div>
+
+          <!-- Ping Test Result Display -->
+          <div class="ping-result-box" id="m-ping-result-box" style="display:none;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="ping-dot" id="m-ping-dot"></span>
+              <span id="m-ping-status-text" style="font-weight:600;">Testing connection...</span>
+            </div>
+            <span id="m-ping-latency-val" style="font-family:var(--font-mono); font-size:0.75rem;">-- ms</span>
+          </div>
+
+          <div style="display:flex; gap:6px; margin-top:10px;">
+            <button type="button" class="preset-chip" style="font-size:0.75rem;" onclick="setGatewayPreset('http://localhost:8000')">Localhost (:8000)</button>
+            <button type="button" class="preset-chip" style="font-size:0.75rem;" onclick="setGatewayPreset('http://127.0.0.1:8000')">127.0.0.1</button>
+          </div>
+        </div>
+
+        <!-- Hardware & Bus Diagnostics -->
+        <div class="section-tag" style="margin-top:16px;">Hardware &amp; Serial Diagnostics</div>
+        <div class="mobile-card">
+          <div class="settings-meta-row">
+            <span class="meta-label">Microcontroller</span>
+            <strong class="meta-val">Arduino UNO (ATmega328P)</strong>
+          </div>
+          <div class="settings-meta-row">
+            <span class="meta-label">Serial Bus Port</span>
+            <strong class="meta-val" id="m-diag-port" style="color:var(--cyan);">COM3 (115200 Baud)</strong>
+          </div>
+          <div class="settings-meta-row">
+            <span class="meta-label">Relay Protocol</span>
+            <strong class="meta-val">Active-LOW (Pins D8, D9)</strong>
+          </div>
+          <div class="settings-meta-row">
+            <span class="meta-label">Sensors Mapped</span>
+            <strong class="meta-val">DHT11, PIR, LDR, HC-SR04</strong>
+          </div>
+          <div class="settings-meta-row">
+            <span class="meta-label">Packet Refresh Rate</span>
+            <strong class="meta-val">1000 ms (1.0 Hz)</strong>
+          </div>
+        </div>
+
+        <!-- Measurement & App Preferences -->
+        <div class="section-tag" style="margin-top:16px;">Preferences &amp; Units</div>
+        <div class="mobile-card">
+          <div class="toggle-setting-row">
+            <div>
+              <div class="toggle-setting-title">Temperature Units</div>
+              <div class="toggle-setting-sub">Toggle display between Celsius &amp; Fahrenheit</div>
+            </div>
+            <div class="unit-switch-toggle" onclick="toggleTempUnit()">
+              <span class="unit-opt active" id="unit-c">°C</span>
+              <span class="unit-opt" id="unit-f">°F</span>
+            </div>
+          </div>
+
+          <div class="toggle-setting-row" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border-subtle);">
+            <div>
+              <div class="toggle-setting-title">Android Haptic Feedback</div>
+              <div class="toggle-setting-sub">Vibrate on buttons and relay switches</div>
+            </div>
+            <label class="switch-toggle">
+              <input type="checkbox" id="m-chk-haptic" checked onchange="toggleHapticSetting(this.checked)">
+              <span class="slider-toggle"></span>
+            </label>
+          </div>
+
+          <div class="toggle-setting-row" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border-subtle);">
+            <div>
+              <div class="toggle-setting-title">Audible Relay Click</div>
+              <div class="toggle-setting-sub">Synthesize mechanical relay sound</div>
+            </div>
+            <label class="switch-toggle">
+              <input type="checkbox" id="m-chk-sound" checked onchange="toggleSoundSetting(this.checked)">
+              <span class="slider-toggle"></span>
+            </label>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-subtle" style="width:100%; font-size:0.8rem; margin-top:14px;" onclick="resetMobileSettings()">
+          <i data-lucide="refresh-cw" style="width:14px;height:14px;"></i> Reset Settings to Default
         </button>
       </div>
 
     </main>
 
-    <!-- Native Mobile Tab Bar -->
+    <!-- Bottom Native Android Navigation Bar (5 Crisp Tabs) -->
     <nav class="mobile-tab-bar">
-      <a href="#overview" class="tab-bar-item active">
-        <i data-lucide="layout-grid" style="width:18px;height:18px;"></i>
+      <div class="tab-bar-item active" data-view="view-overview" onclick="switchMobileView('view-overview')">
+        <i data-lucide="layout-grid" style="width:19px;height:19px;"></i>
         <span>Overview</span>
-      </a>
-      <a href="#controls" class="tab-bar-item" onclick="triggerHaptic(10)">
-        <i data-lucide="sliders" style="width:18px;height:18px;"></i>
-        <span>Controls</span>
-      </a>
-      <a href="#energy" class="tab-bar-item" onclick="triggerHaptic(10)">
-        <i data-lucide="zap" style="width:18px;height:18px;"></i>
-        <span>Energy</span>
-      </a>
-      <a href="../index.html" class="tab-bar-item" onclick="triggerHaptic(10)">
-        <i data-lucide="monitor" style="width:18px;height:18px;"></i>
-        <span>Desktop Web</span>
-      </a>
+      </div>
+      <div class="tab-bar-item" data-view="view-climate" onclick="switchMobileView('view-climate')">
+        <i data-lucide="fan" style="width:19px;height:19px;"></i>
+        <span>Climate</span>
+      </div>
+      <div class="tab-bar-item" data-view="view-lighting" onclick="switchMobileView('view-lighting')">
+        <i data-lucide="lightbulb" style="width:19px;height:19px;"></i>
+        <span>Lighting</span>
+      </div>
+      <div class="tab-bar-item" data-view="view-profiles" onclick="switchMobileView('view-profiles')">
+        <i data-lucide="user-check" style="width:19px;height:19px;"></i>
+        <span>Profiles</span>
+      </div>
+      <div class="tab-bar-item" data-view="view-settings" onclick="switchMobileView('view-settings')">
+        <i data-lucide="settings" style="width:19px;height:19px;"></i>
+        <span>Settings</span>
+      </div>
     </nav>
+
+    <!-- Profile Switch PIN / Confirmation Modal -->
+    <div class="mobile-modal-overlay" id="m-profile-modal">
+      <div class="mobile-modal-card">
+        <div class="modal-header">
+          <div style="font-family:var(--font-brand); font-size:1.2rem; font-weight:700; color:#fff;">CONFIRM ROLE SWITCH</div>
+          <button type="button" class="modal-close-btn" onclick="closeProfileSwitchModal()">✕</button>
+        </div>
+        <p style="font-size:0.82rem; color:var(--text-muted); margin:10px 0 16px 0;">
+          Select user profile to apply role-based facility management permissions:
+        </p>
+
+        <div class="modal-profiles-list">
+          <div class="modal-profile-btn" onclick="confirmRoleSwitch('engineer')">
+            <span class="role-pill-badge" style="background:var(--cyan-tint); color:var(--cyan);">ENG</span>
+            <div>
+              <strong>Marcus Vance, PE</strong>
+              <div style="font-size:0.7rem; color:var(--text-dim);">Chief Facility Director (Tier 1)</div>
+            </div>
+          </div>
+
+          <div class="modal-profile-btn" onclick="confirmRoleSwitch('hospital')">
+            <span class="role-pill-badge" style="background:var(--green-tint); color:var(--green);">MED</span>
+            <div>
+              <strong>Dr. Sarah Adams, MD</strong>
+              <div style="font-size:0.7rem; color:var(--text-dim);">Hospital Ward Supervisor (Tier 2)</div>
+            </div>
+          </div>
+
+          <div class="modal-profile-btn" onclick="confirmRoleSwitch('hotel')">
+            <span class="role-pill-badge" style="background:var(--amber-tint); color:var(--amber);">HOTEL</span>
+            <div>
+              <strong>Elena Rostova</strong>
+              <div style="font-size:0.7rem; color:var(--text-dim);">Hotel Operations Manager (Tier 2)</div>
+            </div>
+          </div>
+
+          <div class="modal-profile-btn" onclick="confirmRoleSwitch('auditor')">
+            <span class="role-pill-badge" style="background:rgba(180,100,255,0.12); color:#b464ff;">ESG</span>
+            <div>
+              <strong>David Chen, CEM</strong>
+              <div style="font-size:0.7rem; color:var(--text-dim);">Energy &amp; Sustainability Auditor (Tier 3)</div>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-outline" style="width:100%; margin-top:14px; font-size:0.85rem;" onclick="closeProfileSwitchModal()">
+          Cancel
+        </button>
+      </div>
+    </div>
 
   </div>
 

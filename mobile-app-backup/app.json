@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "XENOX Mobile",
+    "slug": "xenox-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "../assets/xenox-logo.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#070d19"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#070d19"
+      }
+    }
+  }
+}
