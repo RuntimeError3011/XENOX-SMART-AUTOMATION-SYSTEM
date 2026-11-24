@@ -19,7 +19,7 @@ Both the **Desktop Facility Management Dashboard** and the **Mobile Android App*
                        │           Physical Arduino UNO               │
                        │ (DHT11, PIR, LDR, HC-SR04, 2-Ch Relay Module)│
                        └──────────────────────┬───────────────────────┘
-                                              │ USB Serial (115200 Baud)
+                                              │ USB Serial (9600 Baud)
                                               ▼
                        ┌──────────────────────────────────────────────┐
                        │          Python Gateway (server.py)          │
