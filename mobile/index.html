@@ -82,7 +82,7 @@
           <option value="night">🌙 Eco Energy Zone</option>
         </select>
       </div>
-      <span style="font-family:var(--font-mono); font-size:0.65rem; color:var(--text-dim);" id="m-node-label">PORT: -- · 115200</span>
+      <span style="font-family:var(--font-mono); font-size:0.65rem; color:var(--text-dim);" id="m-node-label">PORT: -- · 9600</span>
     </div>
 
     <!-- Scrollable Main Content -->
@@ -227,7 +227,7 @@
             <i data-lucide="fan" id="m-climate-fan-icon" style="width:44px;height:44px;color:var(--cyan);"></i>
           </div>
           <div style="font-family:var(--font-brand); font-size:1.4rem; font-weight:700; color:#fff;" id="m-climate-fan-state">FAN STANDBY</div>
-          <div style="font-family:var(--font-mono); font-size:0.75rem; color:var(--text-muted); margin-top:2px;">Relay Channel 1 · Pin D8</div>
+          <div style="font-family:var(--font-mono); font-size:0.75rem; color:var(--text-muted); margin-top:2px;">DC Motor Cooling Fan · Relay 1 · Pin D8</div>
           
           <div style="display:flex; justify-content:center; gap:20px; width:100%; margin-top:16px; padding-top:14px; border-top:1px solid var(--border-subtle);">
             <div>
@@ -239,8 +239,8 @@
               <div style="font-family:var(--font-brand); font-size:1.3rem; font-weight:700; color:#fff;" id="m-climate-power-val">0 W</div>
             </div>
             <div>
-              <div style="font-size:0.65rem; color:var(--text-dim); text-transform:uppercase;">Line Volts</div>
-              <div style="font-family:var(--font-brand); font-size:1.3rem; font-weight:700; color:#fff;">220V</div>
+              <div style="font-size:0.65rem; color:var(--text-dim); text-transform:uppercase;">Supply Rail</div>
+              <div style="font-family:var(--font-brand); font-size:1.3rem; font-weight:700; color:#fff;">5V DC</div>
             </div>
           </div>
         </div>
@@ -276,7 +276,7 @@
             <i data-lucide="lightbulb" id="m-light-orb-icon" style="width:40px;height:40px;color:var(--amber);"></i>
           </div>
           <div style="font-family:var(--font-brand); font-size:1.4rem; font-weight:700; color:#fff;" id="m-lighting-state">LIGHTING STANDBY</div>
-          <div style="font-family:var(--font-mono); font-size:0.75rem; color:var(--text-muted); margin-top:2px;">Relay Channel 2 · Pin D9</div>
+          <div style="font-family:var(--font-mono); font-size:0.75rem; color:var(--text-muted); margin-top:2px;">Solid-State Room Light LED · Relay 2 · Pin D9</div>
 
           <div style="display:flex; justify-content:center; gap:20px; width:100%; margin-top:16px; padding-top:14px; border-top:1px solid var(--border-subtle);">
             <div>
@@ -296,10 +296,10 @@
 
         <div class="mobile-slider-box">
           <div class="mobile-slider-head">
-            <span class="mobile-slider-title">Darkness Trigger Limit</span>
+            <span class="mobile-slider-title">Lighting Relay Limit</span>
             <span class="mobile-slider-val" id="m-lighting-thresh-label">40%</span>
           </div>
-          <p style="font-size:0.72rem; color:var(--text-muted);">Turns on lights when daylight falls below this threshold</p>
+          <p style="font-size:0.72rem; color:var(--text-muted);">Auto lighting turns on when the room is occupied and the LDR input is below this limit.</p>
           <input type="range" min="10" max="80" step="1" value="40" id="m-lighting-slider" oninput="updateMobileLightThresh(this.value)">
         </div>
 
@@ -458,7 +458,7 @@
           </div>
           <div class="settings-meta-row">
             <span class="meta-label">Serial Bus Port</span>
-            <strong class="meta-val" id="m-diag-port" style="color:var(--cyan);">COM3 (115200 Baud)</strong>
+            <strong class="meta-val" id="m-diag-port" style="color:var(--cyan);">COM3 (9600 Baud)</strong>
           </div>
           <div class="settings-meta-row">
             <span class="meta-label">Relay Protocol</span>

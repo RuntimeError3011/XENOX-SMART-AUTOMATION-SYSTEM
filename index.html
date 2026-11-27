@@ -332,7 +332,7 @@
                 <div class="actuator-icon-wrap"><i data-lucide="fan"></i></div>
                 <div>
                   <div class="actuator-name">Ventilation / Cooling Fan</div>
-                  <div class="actuator-sub">Relay Channel 1 · Arduino Pin D8</div>
+                  <div class="actuator-sub">DC Motor Fan Unit · Relay 1 · Pin D8</div>
                 </div>
               </div>
 
@@ -363,12 +363,12 @@
                 <span class="metric-val" id="val-fan-power">0 W</span>
               </div>
               <div class="metric-item">
-                <span class="metric-label">Air Flow</span>
+                <span class="metric-label">Motor Speed</span>
                 <span class="metric-val" id="val-fan-rpm">0 RPM</span>
               </div>
               <div class="metric-item">
-                <span class="metric-label">AC Line</span>
-                <span class="metric-val">220V AC</span>
+                <span class="metric-label">Supply Rail</span>
+                <span class="metric-val">5V DC (Relay 1)</span>
               </div>
             </div>
 
@@ -391,7 +391,7 @@
                 <div class="actuator-icon-wrap"><i data-lucide="lightbulb"></i></div>
                 <div>
                   <div class="actuator-name">Zone Room Lighting</div>
-                  <div class="actuator-sub">Relay Channel 2 · Arduino Pin D9</div>
+                  <div class="actuator-sub">Solid-State Room Light LED · Relay 2 · Pin D9</div>
                 </div>
               </div>
 
@@ -423,8 +423,8 @@
                 <span class="metric-val" id="val-lamp-lumens">0 LM</span>
               </div>
               <div class="metric-item">
-                <span class="metric-label">AC Line</span>
-                <span class="metric-val">220V AC</span>
+                <span class="metric-label">Supply Rail</span>
+                <span class="metric-val">5V DC (Relay 2)</span>
               </div>
             </div>
 
@@ -522,10 +522,10 @@
           <!-- Light Threshold -->
           <div class="threshold-card">
             <div class="threshold-head">
-              <span class="threshold-title">Lighting Darkness Limit</span>
+              <span class="threshold-title">Lighting Relay Limit</span>
               <span class="threshold-val-display" id="disp-thresh-light" style="color:var(--amber);">40%</span>
             </div>
-            <p style="font-size:0.75rem; color:var(--text-muted);">Automated lighting turns on only when natural light falls below limit</p>
+            <p style="font-size:0.75rem; color:var(--text-muted);">Auto lighting turns on when the room is occupied and the LDR input is below this limit.</p>
             <div class="slider-container">
               <input type="range" id="slider-thresh-light" min="5" max="80" step="1" value="40" oninput="updateThreshold('light', this.value)">
               <input type="number" class="num-input" id="num-thresh-light" min="5" max="80" step="1" value="40" oninput="updateThreshold('light', this.value)">
@@ -697,6 +697,7 @@
         <div>
           Hardware: Arduino UNO · DHT11 · PIR Occupancy · LDR Light · HC-SR04 Ultrasonic · 2-Ch Relay Module
         </div>
+        <div>Developer · Manav Pastor · Branch: IoT · Year: 1st</div>
       </footer>
 
     </main>

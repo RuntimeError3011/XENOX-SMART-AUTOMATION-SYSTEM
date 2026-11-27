@@ -1,5 +1,5 @@
 // XENOX Mobile Service Worker
-const CACHE_NAME = 'xenox-mobile-v1';
+const CACHE_NAME = 'xenox-mobile-v2';
 const ASSETS_TO_CACHE = [
   './index.html',
   './styles.css',

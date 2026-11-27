@@ -100,7 +100,7 @@ The mobile application in [`mobile/`](mobile/) (and [`mobile-app/`](mobile-app/)
 5. **Settings Tab**:
    - **Gateway Server Address**: Custom gateway URL input (`http://localhost:8000` or local Wi-Fi IP e.g. `http://192.168.1.10:8000`).
    - **Interactive Test Ping**: Live latency test measuring round-trip response time (ms) with status indicators.
-   - **Hardware Diagnostics**: Microcontroller model, serial COM port, baud rate (115200), relay logic (Active-LOW), and refresh frequency.
+   - **Hardware Diagnostics**: Microcontroller model, serial COM port, baud rate (9600 Baud), relay logic (Active-LOW), and refresh frequency.
    - **Unit Preferences**: Toggle between **Celsius (°C)** and **Fahrenheit (°F)**.
    - **System Preferences**: Toggle Android haptic touch feedback and audible relay sound.
    - **Factory Reset**: Restore all settings to default.
@@ -109,15 +109,15 @@ The mobile application in [`mobile/`](mobile/) (and [`mobile-app/`](mobile-app/)
 
 ## 🔌 Hardware Wiring Pinout (Arduino UNO)
 
-| Module / Sensor | Arduino Pin | Function | Electrical Logic |
+| Module / Sensor | Arduino Pin | Circuit Device | Electrical Logic |
 | :--- | :--- | :--- | :--- |
-| **DHT11 Data** | **Digital D2** | Room Temperature & Humidity | OneWire Data Bus |
-| **PIR Out** | **Digital D3** | Room Occupancy Detection | HIGH = Occupied, LOW = Vacant |
-| **LDR Analog Out** | **Analog A0** | Ambient Natural Light | 0 to 1023 ADC ($0\text{–}100\%$) |
-| **HC-SR04 Trig** | **Digital D6** | Ultrasonic Trigger Pulse | $10\mu\text{s}$ HIGH pulse |
-| **HC-SR04 Echo** | **Digital D7** | Ultrasonic Echo Return | Pulse duration timing |
-| **Relay CH1 (IN1)**| **Digital D8** | Ventilation Fan / FCU Actuator | Active LOW (LOW = ON, HIGH = OFF)|
-| **Relay CH2 (IN2)**| **Digital D9** | Zone Room Lighting Actuator | Active LOW (LOW = ON, HIGH = OFF)|
+| **DHT11 Data** | **Digital D2** | Ambient Temperature & Humidity Sensor | OneWire Data Bus |
+| **PIR Out** | **Digital D3** | Room Occupancy Motion Sensor | HIGH = Occupied, LOW = Vacant |
+| **LDR Analog Out** | **Analog A0** | Ambient Natural Light Sensor | 0 to 1023 ADC ($0\text{–}100\%$) |
+| **HC-SR04 Trig** | **Digital D6** | Ultrasonic Proximity Trigger Pulse | $10\mu\text{s}$ HIGH pulse |
+| **HC-SR04 Echo** | **Digital D7** | Ultrasonic Echo Return Pulse | Pulse duration timing |
+| **Relay 1 (IN1)** | **Digital D8** | DC Motor (Cooling / Ventilation Fan) | Active LOW (5V DC · 3.5W · 2400 RPM)|
+| **Relay 2 (IN2)** | **Digital D9** | LED Indicator (Smart Room Light) | Active LOW (5V DC · 0.5W · 60 LM)|
 | **Status LED** | **Digital D13** | System Heartbeat Indicator | Toggles every 500ms |
 
 ---

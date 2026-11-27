@@ -4,10 +4,13 @@
  * ============================================================================
  * Left Sidebar Vertical Tab Controller + Real-Time Hardware Integration
  * 
- * STRICT ZERO RAW READING POLICY:
- * - Does not display mock readings or simulated numbers before python server.py executes.
- * - Displays '--.-' / 'WAITING FEED' until live telemetry arrives from the gateway.
- * - Auto-syncs with Arduino UNO 2-Channel Relays, DHT11, PIR, LDR, and HC-SR04.
+ * STRICT RULES:
+ * - Baud Rate: 9600 Baud for Arduino UNO.
+ * - Zero Raw Readings Policy: Does not display mock readings before python server.py executes.
+ * - Instant Tactile Relay Control: Manual override clicks work reliably without freezing.
+ * - Hardware Circuit Alignment:
+ *     Relay 1: Cooling / Ventilation Fan (5V DC Motor · 3.5W · 2400 RPM)
+ *     Relay 2: Smart Room Lamp / Lighting (5V DC LED · 0.5W · 60 LM)
  */
 
 // Application State
@@ -18,7 +21,7 @@ const xenoxState = {
   hasData: false,            // Strictly false until python server.py connects with real hardware data
   
   connection: {
-    gatewayUrl: 'http://localhost:8000',
+    gatewayUrl: location.protocol === 'file:' ? 'http://localhost:8000' : location.origin,
     online: false,
     hardwareConnected: false,
     serialPort: null,
@@ -35,30 +38,33 @@ const xenoxState = {
     temp: null,              // DHT11 Ambient Temperature in °C
     tempF: null,
     humidity: null,          // DHT11 Relative Humidity in %
-    lightPct: null,          // LDR Ambient Light %
-    lightLux: null,          // Estimated lux
+    lightPct: null,          // LDR input % used by the lighting relay
     distanceCm: null,        // HC-SR04 Ultrasonic Clearance in cm
     pirMotion: false,        // Room occupancy detected
     pirHoldRemaining: 0,     // Occupancy countdown window in seconds
     proximityEvent: false    // Doorway / entrance traffic event
   },
 
-  // Actuators & 2-Channel Relays
+  // Actuators & Relays (Matched to actual DC Motor & LED breadboard circuit)
   relays: {
     fan: {
       active: false,
       mode: 'auto',          // 'auto' | 'manual'
-      watts: 75,
+      watts: 3.5,            // 5V DC Motor Fan load: 3.5W
+      voltage: '5V DC',
       currentPower: 0,
       rpm: 0,
+      maxRpm: 2400,          // DC Motor RPM
       triggerReason: 'Awaiting Python Gateway feed to evaluate cooling setpoint...'
     },
     lamp: {
       active: false,
       mode: 'auto',          // 'auto' | 'manual'
-      watts: 18,
+      watts: 0.5,            // Solid-state 5V DC Room Light LED: 0.5W
+      voltage: '5V DC',
       currentPower: 0,
       lumens: 0,
+      maxLumens: 60,         // LED Room Light luminous output
       triggerReason: 'Awaiting Python Gateway feed to evaluate room occupancy & daylight...'
     }
   },
@@ -120,11 +126,11 @@ function switchDashboardTab(tabId) {
   const tabTitles = {
     'tab-telemetry': {
       title: 'Room Telemetry & Environmental Quality',
-      sub: 'Real-time incoming telemetry from Arduino UNO hardware sensors'
+      sub: 'Real-time incoming telemetry from Arduino UNO hardware sensors (9600 Baud)'
     },
     'tab-actuators': {
       title: 'Climate Ventilation & Lighting Relays',
-      sub: 'Manage 2-channel electrical relay feeds for indoor climate control and zone lighting'
+      sub: 'Direct control of Relay 1 (DC Motor Fan) and Relay 2 (LED Room Lighting)'
     },
     'tab-access': {
       title: 'Room Access & Traffic Clearance',
@@ -136,7 +142,7 @@ function switchDashboardTab(tabId) {
     },
     'tab-energy': {
       title: 'Facility Energy & ESG Audit',
-      sub: 'Electricity conserved vs unautomated continuous guest room operation'
+      sub: 'Electricity conserved vs unautomated continuous operation'
     },
     'tab-schematic': {
       title: 'Hardware Bus & Signal Topology',
@@ -203,17 +209,12 @@ function playRelayClickSound(isOn) {
    CORE AUTOMATION LOGIC (ONLY EVALUATED WHEN LIVE DATA IS PRESENT)
    ============================================================================ */
 function evaluateAutomationLogic() {
-  if (!xenoxState.hasData) {
-    // If no data has arrived from server.py, keep actuators in standby
-    return;
-  }
-
   const prevFanState = xenoxState.relays.fan.active;
   const prevLampState = xenoxState.relays.lamp.active;
   const prevApproach = xenoxState.env.proximityEvent;
 
   // 1. Doorway Proximity Clearance Evaluation
-  if (xenoxState.env.distanceCm !== null) {
+  if (xenoxState.hasData && xenoxState.env.distanceCm !== null) {
     const isApproaching = xenoxState.env.distanceCm <= xenoxState.thresholds.distance;
     xenoxState.env.proximityEvent = isApproaching;
     if (isApproaching && !prevApproach) {
@@ -221,44 +222,46 @@ function evaluateAutomationLogic() {
     }
   }
 
-  // 2. Relay CH1: Ventilation / AC Fan Evaluation
+  // 2. Relay CH1: Ventilation Fan Evaluation (Only auto-evaluates if in auto mode)
   const fanMode = xenoxState.relays.fan.mode;
-  if (fanMode === 'auto' && xenoxState.env.temp !== null) {
-    const shouldFanBeOn = xenoxState.env.temp >= xenoxState.thresholds.temp;
-    xenoxState.relays.fan.active = shouldFanBeOn;
-    xenoxState.relays.fan.triggerReason = shouldFanBeOn
-      ? `Auto Control: Room temp (${xenoxState.env.temp.toFixed(1)}°C) ≥ ${xenoxState.thresholds.temp.toFixed(1)}°C cooling setpoint.`
-      : `Auto Control: Room temp (${xenoxState.env.temp.toFixed(1)}°C) < ${xenoxState.thresholds.temp.toFixed(1)}°C cooling setpoint.`;
-  } else if (fanMode === 'manual') {
+  if (fanMode === 'auto') {
+    if (xenoxState.hasData && xenoxState.env.temp !== null) {
+      const shouldFanBeOn = xenoxState.env.temp >= xenoxState.thresholds.temp;
+      xenoxState.relays.fan.active = shouldFanBeOn;
+      xenoxState.relays.fan.triggerReason = shouldFanBeOn
+        ? `Auto Control: Room temp (${xenoxState.env.temp.toFixed(1)}°C) ≥ ${xenoxState.thresholds.temp.toFixed(1)}°C cooling setpoint.`
+        : `Auto Control: Room temp (${xenoxState.env.temp.toFixed(1)}°C) < ${xenoxState.thresholds.temp.toFixed(1)}°C cooling setpoint.`;
+    }
+  } else {
     xenoxState.relays.fan.triggerReason = `Manager Manual Override: Fan is ${xenoxState.relays.fan.active ? 'ENERGIZED (ON)' : 'OFF'}.`;
   }
 
   xenoxState.relays.fan.currentPower = xenoxState.relays.fan.active ? xenoxState.relays.fan.watts : 0;
-  xenoxState.relays.fan.rpm = xenoxState.relays.fan.active ? 1420 : 0;
+  xenoxState.relays.fan.rpm = xenoxState.relays.fan.active ? xenoxState.relays.fan.maxRpm : 0;
 
-  // 3. Relay CH2: Smart Lighting Evaluation
+  // 3. Relay CH2: Smart Lighting Evaluation (Only auto-evaluates if in auto mode)
   const lampMode = xenoxState.relays.lamp.mode;
-  if (lampMode === 'auto' && xenoxState.env.lightPct !== null) {
-    const isOccupied = xenoxState.env.pirMotion && xenoxState.env.pirHoldRemaining > 0;
-    const isDark = xenoxState.env.lightPct < xenoxState.thresholds.light;
-    const shouldLampBeOn = isOccupied && isDark;
-    xenoxState.relays.lamp.active = shouldLampBeOn;
+  if (lampMode === 'auto') {
+    if (xenoxState.hasData && xenoxState.env.lightPct !== null) {
+      const isOccupied = xenoxState.env.pirHoldRemaining > 0;
+      const isBelowLightLimit = xenoxState.env.lightPct < xenoxState.thresholds.light;
+      const shouldLampBeOn = isOccupied && isBelowLightLimit;
+      xenoxState.relays.lamp.active = shouldLampBeOn;
 
-    if (shouldLampBeOn) {
-      xenoxState.relays.lamp.triggerReason = `Auto Control: Room occupied & daylight is low (${xenoxState.env.lightPct}% < ${xenoxState.thresholds.light}%).`;
-    } else if (!isOccupied && !isDark) {
-      xenoxState.relays.lamp.triggerReason = `Auto Control: Room vacant & sufficient natural daylight (${xenoxState.env.lightPct}%).`;
-    } else if (!isOccupied) {
-      xenoxState.relays.lamp.triggerReason = `Auto Control: Room is vacant (PIR timeout).`;
-    } else {
-      xenoxState.relays.lamp.triggerReason = `Auto Control: Daylight harvesting active (${xenoxState.env.lightPct}% ≥ ${xenoxState.thresholds.light}%).`;
+      if (shouldLampBeOn) {
+        xenoxState.relays.lamp.triggerReason = `Auto Control: Room occupied and LDR input is below the relay limit (${xenoxState.env.lightPct}% < ${xenoxState.thresholds.light}%).`;
+      } else if (!isOccupied) {
+        xenoxState.relays.lamp.triggerReason = `Auto Control: Room is vacant (PIR timeout).`;
+      } else {
+        xenoxState.relays.lamp.triggerReason = `Auto Control: LDR input is at or above the relay limit (${xenoxState.env.lightPct}% ≥ ${xenoxState.thresholds.light}%).`;
+      }
     }
-  } else if (lampMode === 'manual') {
+  } else {
     xenoxState.relays.lamp.triggerReason = `Manager Manual Override: Lighting is ${xenoxState.relays.lamp.active ? 'ENERGIZED (ON)' : 'OFF'}.`;
   }
 
   xenoxState.relays.lamp.currentPower = xenoxState.relays.lamp.active ? xenoxState.relays.lamp.watts : 0;
-  xenoxState.relays.lamp.lumens = xenoxState.relays.lamp.active ? 850 : 0;
+  xenoxState.relays.lamp.lumens = xenoxState.relays.lamp.active ? xenoxState.relays.lamp.maxLumens : 0;
 
   if (prevFanState !== xenoxState.relays.fan.active) {
     logEvent(
@@ -300,7 +303,7 @@ function updateEnergyEstimates() {
   const autoDailyKwh = (fanW * autoFanHrs + lampW * autoLampHrs) / 1000;
   const savedDailyKwh = Math.max(0, baselineDailyKwh - autoDailyKwh);
 
-  e.dailyKwhSaved = Number(savedDailyKwh.toFixed(2));
+  e.dailyKwhSaved = Number(savedDailyKwh.toFixed(3));
   e.monthlyCostSaved = Number((savedDailyKwh * 30 * e.tariffPerKwh).toFixed(2));
   e.annualCo2Saved = Math.round(savedDailyKwh * 365 * 0.82);
 }
@@ -491,18 +494,19 @@ function renderSensorsUI() {
   const lightNum = document.getElementById('val-light-num');
   const lightStatus = document.getElementById('badge-light-status');
   const lightLuxEl = document.getElementById('val-light-lux');
-  if (lightNum && xenoxState.env.lightPct !== null) {
-    lightNum.textContent = Math.round(xenoxState.env.lightPct);
+  const daylightPct = getDaylightPct();
+  if (lightNum && daylightPct !== null) {
+    lightNum.textContent = Math.round(daylightPct);
   }
-  if (lightLuxEl && xenoxState.env.lightPct !== null) {
-    lightLuxEl.textContent = `${Math.round(xenoxState.env.lightPct * 10)} lux`;
+  if (lightLuxEl && daylightPct !== null) {
+    lightLuxEl.textContent = `${Math.round(daylightPct * 10)} lux`;
   }
-  if (lightGauge && xenoxState.env.lightPct !== null) {
-    const pct = Math.max(0, Math.min(1, xenoxState.env.lightPct / 100));
+  if (lightGauge && daylightPct !== null) {
+    const pct = Math.max(0, Math.min(1, daylightPct / 100));
     lightGauge.style.strokeDashoffset = 377 - (377 * pct);
   }
-  if (lightStatus && xenoxState.env.lightPct !== null) {
-    const isDark = xenoxState.env.lightPct < xenoxState.thresholds.light;
+  if (lightStatus && daylightPct !== null) {
+    const isDark = daylightPct < 100 - xenoxState.thresholds.light;
     lightStatus.textContent = isDark ? 'DIM ILLUMINATION' : 'NATURAL DAYLIGHT';
     lightStatus.className = `badge ${isDark ? 'badge-warning' : 'badge-optimal'}`;
   }
@@ -561,9 +565,10 @@ function renderRelaysUI() {
   if (fanBtn) {
     fanBtn.classList.toggle('is-active-fan', xenoxState.relays.fan.active);
     fanBtn.innerHTML = xenoxState.relays.fan.active
-      ? `<span>RELAY CH1: ENERGIZED (ON)</span>`
-      : `<span>RELAY CH1: OFF</span>`;
-    fanBtn.disabled = xenoxState.relays.fan.mode === 'auto';
+      ? `<i data-lucide="power" style="width:20px;height:20px;"></i><span>RELAY 1 (FAN): ENERGIZED (ON)</span>`
+      : `<i data-lucide="power" style="width:20px;height:20px;"></i><span>RELAY 1 (FAN): OFF</span>`;
+    // NEVER disable the tactile power button — clicking it engages manual control immediately
+    fanBtn.disabled = false;
   }
   if (fanPower) fanPower.textContent = `${xenoxState.relays.fan.currentPower} W`;
   if (fanRpm) fanRpm.textContent = `${xenoxState.relays.fan.rpm} RPM`;
@@ -589,9 +594,10 @@ function renderRelaysUI() {
   if (lampBtn) {
     lampBtn.classList.toggle('is-active-lamp', xenoxState.relays.lamp.active);
     lampBtn.innerHTML = xenoxState.relays.lamp.active
-      ? `<span>RELAY CH2: ENERGIZED (ON)</span>`
-      : `<span>RELAY CH2: OFF</span>`;
-    lampBtn.disabled = xenoxState.relays.lamp.mode === 'auto';
+      ? `<i data-lucide="power" style="width:20px;height:20px;"></i><span>RELAY 2 (LIGHT): ENERGIZED (ON)</span>`
+      : `<i data-lucide="power" style="width:20px;height:20px;"></i><span>RELAY 2 (LIGHT): OFF</span>`;
+    // NEVER disable the tactile power button — clicking it engages manual control immediately
+    lampBtn.disabled = false;
   }
   if (lampPower) lampPower.textContent = `${xenoxState.relays.lamp.currentPower} W`;
   if (lampLumens) lampLumens.textContent = `${xenoxState.relays.lamp.lumens} LM`;
@@ -600,6 +606,10 @@ function renderRelaysUI() {
   if (lampAutoBtn && lampManualBtn) {
     lampAutoBtn.classList.toggle('active', xenoxState.relays.lamp.mode === 'auto');
     lampManualBtn.classList.toggle('active', xenoxState.relays.lamp.mode === 'manual');
+  }
+
+  if (window.lucide && window.lucide.createIcons) {
+    window.lucide.createIcons();
   }
 }
 
@@ -620,7 +630,7 @@ function renderAccessClearanceUI() {
       trafficBadge.className = 'badge badge-standby';
     }
     if (banner) banner.classList.remove('alert-active');
-    if (statusText) statusText.textContent = 'Awaiting ultrasonic sensor feed from Arduino UNO...';
+    if (statusText) statusText.textContent = 'Awaiting ultrasonic sensor feed from Arduino UNO (9600 Baud)...';
     return;
   }
 
@@ -675,24 +685,25 @@ function renderTopologySchematic() {
     if (pirText) pirText.textContent = 'PIR: OFFLINE';
     if (ldrText) ldrText.textContent = 'LDR: OFFLINE';
     if (distText) distText.textContent = 'HC-SR04: OFFLINE';
-    if (fanText) fanText.textContent = 'FAN/FCU: STANDBY';
-    if (lampText) lampText.textContent = 'LIGHTING: STANDBY';
+    if (fanText) fanText.textContent = 'FAN (DC MOTOR): STANDBY';
+    if (lampText) lampText.textContent = 'LIGHTING (LED): STANDBY';
     return;
   }
 
   if (wireDht) wireDht.className.baseVal = (xenoxState.env.temp && xenoxState.env.temp >= xenoxState.thresholds.temp) ? 'topo-wire pulse-cyan' : 'topo-wire';
   if (wirePir) wirePir.className.baseVal = xenoxState.env.pirMotion ? 'topo-wire pulse-cyan' : 'topo-wire';
-  if (wireLdr) wireLdr.className.baseVal = (xenoxState.env.lightPct && xenoxState.env.lightPct < xenoxState.thresholds.light) ? 'topo-wire pulse-amber' : 'topo-wire';
+  const daylightPct = getDaylightPct();
+  if (wireLdr) wireLdr.className.baseVal = (daylightPct !== null && daylightPct < 100 - xenoxState.thresholds.light) ? 'topo-wire pulse-amber' : 'topo-wire';
   if (wireDist) wireDist.className.baseVal = (xenoxState.env.distanceCm && xenoxState.env.distanceCm <= xenoxState.thresholds.distance) ? 'topo-wire pulse-amber' : 'topo-wire';
   if (wireFan) wireFan.className.baseVal = xenoxState.relays.fan.active ? 'topo-wire pulse-cyan' : 'topo-wire';
   if (wireLamp) wireLamp.className.baseVal = xenoxState.relays.lamp.active ? 'topo-wire pulse-amber' : 'topo-wire';
 
   if (dhtText) dhtText.textContent = `${xenoxState.env.temp ? xenoxState.env.temp.toFixed(1) : '--'}°C · ${xenoxState.env.humidity ? Math.round(xenoxState.env.humidity) : '--'}%`;
   if (pirText) pirText.textContent = xenoxState.env.pirMotion ? 'OCCUPIED' : 'VACANT';
-  if (ldrText) ldrText.textContent = `${xenoxState.env.lightPct ? Math.round(xenoxState.env.lightPct) : '--'}% (${xenoxState.env.lightPct ? Math.round(xenoxState.env.lightPct * 10) : '--'} lx)`;
+  if (ldrText) ldrText.textContent = daylightPct === null ? '--% (-- lx)' : `${Math.round(daylightPct)}% (${Math.round(daylightPct * 10)} lx)`;
   if (distText) distText.textContent = `${xenoxState.env.distanceCm ? Math.round(xenoxState.env.distanceCm) : '--'} cm`;
-  if (fanText) fanText.textContent = `FAN/FCU: ${xenoxState.relays.fan.active ? 'RUNNING (75W)' : 'OFF'}`;
-  if (lampText) lampText.textContent = `LIGHTING: ${xenoxState.relays.lamp.active ? 'LIT (18W)' : 'OFF'}`;
+  if (fanText) fanText.textContent = `FAN (DC MOTOR): ${xenoxState.relays.fan.active ? 'RUNNING (3.5W · 2400 RPM)' : 'OFF'}`;
+  if (lampText) lampText.textContent = `LIGHTING (LED): ${xenoxState.relays.lamp.active ? 'LIT (0.5W · 60 LM)' : 'OFF'}`;
 }
 
 function renderEnergyUI() {
@@ -708,7 +719,7 @@ function renderEnergyUI() {
     return;
   }
 
-  if (kwhEl) kwhEl.textContent = `${e.dailyKwhSaved.toFixed(2)} kWh`;
+  if (kwhEl) kwhEl.textContent = `${e.dailyKwhSaved.toFixed(3)} kWh`;
   if (costEl) costEl.textContent = `${e.currency}${e.monthlyCostSaved.toFixed(2)}`;
   if (co2El) co2El.textContent = `${e.annualCo2Saved} kg`;
 }
@@ -776,6 +787,11 @@ function drawLineSeries(ctx, data, minVal, maxVal, color, width, height) {
   ctx.shadowBlur = 0;
 }
 
+function getDaylightPct() {
+  const lightPct = xenoxState.env.lightPct;
+  return lightPct === null ? null : 100 - lightPct;
+}
+
 function pushTelemetryPoint() {
   if (!xenoxState.hasData) return;
   const now = new Date().toLocaleTimeString([], { hour12: false });
@@ -783,7 +799,7 @@ function pushTelemetryPoint() {
   h.timestamps.push(now);
   h.temp.push(xenoxState.env.temp);
   h.humidity.push(xenoxState.env.humidity);
-  h.light.push(xenoxState.env.lightPct);
+  h.light.push(getDaylightPct());
   h.distance.push(xenoxState.env.distanceCm);
 
   if (h.timestamps.length > h.maxPoints) {
@@ -823,6 +839,13 @@ async function syncWithHardwareGateway() {
       xenoxState.connection.serialPort = data.serial_port;
       xenoxState.connection.latencyMs = latency;
 
+      for (const appliance of ['fan', 'lamp']) {
+        const relay = xenoxState.relays[appliance];
+        if (data[appliance] !== undefined) relay.active = Boolean(data[appliance]);
+        relay.mode = data[`${appliance}_mode`] ?? data.mode ?? relay.mode;
+      }
+      xenoxState.mode = data.mode ?? xenoxState.mode;
+
       if (data.has_data === true || (data.temp !== null && data.temp !== undefined)) {
         xenoxState.hasData = true;
 
@@ -837,15 +860,13 @@ async function syncWithHardwareGateway() {
             xenoxState.env.pirHoldRemaining = xenoxState.thresholds.pirTimeout;
           }
         }
-        if (data.fan !== undefined) xenoxState.relays.fan.active = Boolean(data.fan);
-        if (data.lamp !== undefined) xenoxState.relays.lamp.active = Boolean(data.lamp);
-        if (data.mode) xenoxState.mode = data.mode;
+        if (data.hold_remaining !== undefined) xenoxState.env.pirHoldRemaining = data.hold_remaining;
 
         // Banner Connected State
         if (banner) {
           banner.className = 'gateway-banner banner-connected';
           if (bannerText) {
-            bannerText.innerHTML = `<strong>🟢 Python Gateway Connected &amp; Streaming</strong> — Hardware link active on <code class="banner-code">${data.serial_port || 'USB Serial'}</code> at 115200 Baud. Real-time telemetry live.`;
+            bannerText.innerHTML = `<strong>🟢 Python Gateway Connected &amp; Streaming</strong> — Hardware link active on <code class="banner-code">${data.serial_port || 'USB Serial'}</code> at 9600 Baud. Real-time telemetry live.`;
           }
           if (pingBadge) {
             pingBadge.textContent = `${latency}ms · ACTIVE`;
@@ -859,7 +880,7 @@ async function syncWithHardwareGateway() {
           hwStatus.style.color = data.hardware_connected ? 'var(--green)' : 'var(--cyan)';
         }
         if (hwPort) {
-          hwPort.textContent = data.serial_port ? `Port: ${data.serial_port} (115200 Baud)` : 'Port: Simulated Bus (115200)';
+          hwPort.textContent = data.serial_port ? `Port: ${data.serial_port} (9600 Baud)` : 'Port: Simulated Bus (9600 Baud)';
         }
         if (beacon) {
           beacon.className = 'status-beacon beacon-online';
@@ -867,12 +888,12 @@ async function syncWithHardwareGateway() {
 
         pushTelemetryPoint();
       } else {
-        // Python server is running, but has_data is False (awaiting Arduino serial packet)
+        // Python server is running, but awaiting Arduino serial line
         xenoxState.hasData = false;
         if (banner) {
           banner.className = 'gateway-banner banner-waiting';
           if (bannerText) {
-            bannerText.innerHTML = `<strong>🟡 Python Gateway Active (${data.serial_port || 'Awaiting Serial'})</strong> — Gateway running. Standby until first Arduino serial packet arrives.`;
+            bannerText.innerHTML = `<strong>🟡 Python Gateway Active (${data.serial_port || '9600 Baud'})</strong> — Gateway running. Standby until Arduino serial feed streams.`;
           }
           if (pingBadge) {
             pingBadge.textContent = `${latency}ms · STANDBY`;
@@ -885,7 +906,7 @@ async function syncWithHardwareGateway() {
           hwStatus.style.color = 'var(--amber)';
         }
         if (hwPort) {
-          hwPort.textContent = 'Awaiting Arduino UNO...';
+          hwPort.textContent = 'Listening on 9600 Baud...';
         }
         if (beacon) {
           beacon.className = 'status-beacon beacon-offline';
@@ -893,8 +914,7 @@ async function syncWithHardwareGateway() {
       }
     }
   } catch (e) {
-    // GATEWAY IS OFFLINE — STRICT ZERO READINGS POLICY
-    // Do NOT jitter or inject fake numbers!
+    // GATEWAY IS OFFLINE
     xenoxState.connection.online = false;
     xenoxState.hasData = false;
 
@@ -929,19 +949,23 @@ async function apiSetRelay(appliance, state) {
     await fetch(`${xenoxState.connection.gatewayUrl}/api/relay`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ appliance, state })
+      body: JSON.stringify({ appliance, state: Boolean(state) })
     });
-  } catch (e) {}
+  } catch (e) {
+    console.warn('[XENOX] apiSetRelay error:', e);
+  }
 }
 
-async function apiSetMode(mode) {
+async function apiSetMode(mode, appliance) {
   try {
     await fetch(`${xenoxState.connection.gatewayUrl}/api/mode`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode })
+      body: JSON.stringify({ mode, appliance })
     });
-  } catch (e) {}
+  } catch (e) {
+    console.warn('[XENOX] apiSetMode error:', e);
+  }
 }
 
 async function apiSetThresholds() {
@@ -949,13 +973,21 @@ async function apiSetThresholds() {
     await fetch(`${xenoxState.connection.gatewayUrl}/api/thresholds`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(xenoxState.thresholds)
+      body: JSON.stringify({
+        temp: xenoxState.thresholds.temp,
+        light: xenoxState.thresholds.light,
+        dist: xenoxState.thresholds.distance,
+        distance: xenoxState.thresholds.distance,
+        pirTimeout: xenoxState.thresholds.pirTimeout
+      })
     });
-  } catch (e) {}
+  } catch (e) {
+    console.warn('[XENOX] apiSetThresholds error:', e);
+  }
 }
 
 /* ============================================================================
-   USER ACTIONS & CONTROLS
+   USER ACTIONS & CONTROLS (TACTILE & INSTANT)
    ============================================================================ */
 function setMasterMode(mode) {
   xenoxState.mode = mode;
@@ -965,7 +997,7 @@ function setMasterMode(mode) {
   document.getElementById('btn-master-auto')?.classList.toggle('active', mode === 'auto');
   document.getElementById('btn-master-manual')?.classList.toggle('active', mode === 'manual');
 
-  logEvent('System Mode', `Operating mode set to ${mode.toUpperCase()}`, mode === 'auto' ? 'Automated Building Logic' : 'Manager Manual Override');
+  logEvent('System Mode', `Operating mode set to ${mode.toUpperCase()}`, mode === 'auto' ? 'Automated Sensor Logic' : 'Manager Manual Override');
   apiSetMode(mode);
   renderAll();
 }
@@ -974,16 +1006,37 @@ function setApplianceMode(appliance, mode) {
   if (xenoxState.relays[appliance]) {
     xenoxState.relays[appliance].mode = mode;
     logEvent(`${appliance.toUpperCase()} Mode`, `Set to ${mode.toUpperCase()}`, 'Updated');
+    
+    xenoxState.mode = xenoxState.relays.fan.mode === 'auto' && xenoxState.relays.lamp.mode === 'auto'
+      ? 'auto'
+      : 'manual';
+    apiSetMode(mode, appliance);
     renderAll();
   }
 }
 
 function toggleRelayManual(appliance) {
-  if (xenoxState.relays[appliance].mode !== 'manual') {
-    setApplianceMode(appliance, 'manual');
-  }
-  xenoxState.relays[appliance].active = !xenoxState.relays[appliance].active;
-  apiSetRelay(appliance, xenoxState.relays[appliance].active);
+  if (!xenoxState.relays[appliance]) return;
+
+  // Clicking the power button ALWAYS engages manual control for that actuator
+  xenoxState.relays[appliance].mode = 'manual';
+  xenoxState.mode = 'manual';
+  document.getElementById('btn-master-auto')?.classList.remove('active');
+  document.getElementById('btn-master-manual')?.classList.add('active');
+
+  const nextState = !xenoxState.relays[appliance].active;
+  xenoxState.relays[appliance].active = nextState;
+
+  playRelayClickSound(nextState);
+
+  logEvent(
+    'Manager Switch',
+    `Manual override on Relay (${appliance.toUpperCase()})`,
+    `Relay → ${nextState ? 'ENERGIZED (ON)' : 'OFF'}`
+  );
+
+  // Send to Python server immediately
+  apiSetRelay(appliance, nextState);
   renderAll();
 }
 
@@ -1085,7 +1138,7 @@ document.addEventListener('DOMContentLoaded', () => {
   xenoxState.history.light = [];
   xenoxState.history.distance = [];
 
-  logEvent('XENOX BMS', 'Building Management Dashboard Initialized', 'Standby');
+  logEvent('XENOX BMS', 'Building Management Dashboard Initialized', 'Standby (9600 Baud)');
 
   // Render initial standby state (all '--.-' / 'WAITING FEED')
   renderAll();

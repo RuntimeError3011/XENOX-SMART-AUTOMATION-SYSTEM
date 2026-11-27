@@ -24,6 +24,7 @@ export default function App() {
   const [temp, setTemp] = useState(null);
   const [humidity, setHumidity] = useState(null);
   const [lightPct, setLightPct] = useState(null);
+  const daylightPct = lightPct === null ? null : 100 - lightPct;
   const [distanceCm, setDistanceCm] = useState(null);
   const [pirMotion, setPirMotion] = useState(false);
   const [lastMotionTime, setLastMotionTime] = useState('Awaiting feed');
@@ -341,7 +342,7 @@ export default function App() {
                 <View style={styles.relayInfoCol}>
                   <Text style={styles.relayName}>Climate Fan / FCU (CH1 · D8)</Text>
                   <Text style={styles.relayStatusText}>
-                    {fanActive ? 'Active · 75W (1420 RPM)' : 'Standby · 0W'}
+                    {fanActive ? 'Active · 3.5W (2400 RPM)' : 'Standby · 0W'}
                   </Text>
                 </View>
                 <View style={styles.relayBtnRow}>
@@ -362,7 +363,7 @@ export default function App() {
                 <View style={styles.relayInfoCol}>
                   <Text style={styles.relayName}>Room Lighting (CH2 · D9)</Text>
                   <Text style={styles.relayStatusText}>
-                    {lampActive ? 'Illuminated · 18W (850 LM)' : 'Standby · 0W'}
+                    {lampActive ? 'Illuminated · 0.5W (60 LM)' : 'Standby · 0W'}
                   </Text>
                 </View>
                 <View style={styles.relayBtnRow}>
@@ -401,7 +402,7 @@ export default function App() {
                 </View>
                 <View style={styles.metricCell}>
                   <Text style={styles.metricSub}>POWER DRAW</Text>
-                  <Text style={styles.metricVal}>{fanActive ? '75 W' : '0 W'}</Text>
+                  <Text style={styles.metricVal}>{fanActive ? '3.5 W' : '0 W'}</Text>
                 </View>
                 <View style={styles.metricCell}>
                   <Text style={styles.metricSub}>COOL SETPOINT</Text>
@@ -437,11 +438,11 @@ export default function App() {
               <View style={styles.metricsTripleRow}>
                 <View style={styles.metricCell}>
                   <Text style={styles.metricSub}>DAYLIGHT (LDR)</Text>
-                  <Text style={styles.metricVal}>{hasData ? `${Math.round(lightPct)}%` : '--%'}</Text>
+                  <Text style={styles.metricVal}>{hasData && daylightPct !== null ? `${Math.round(daylightPct)}%` : '--%'}</Text>
                 </View>
                 <View style={styles.metricCell}>
                   <Text style={styles.metricSub}>ILLUMINANCE</Text>
-                  <Text style={styles.metricVal}>{hasData ? `${Math.round(lightPct * 10)} lx` : '-- lx'}</Text>
+                  <Text style={styles.metricVal}>{hasData && daylightPct !== null ? `${Math.round(daylightPct * 10)} lx` : '-- lx'}</Text>
                 </View>
                 <View style={styles.metricCell}>
                   <Text style={styles.metricSub}>OCCUPANCY</Text>
@@ -542,7 +543,7 @@ export default function App() {
               </View>
               <View style={styles.diagRow}>
                 <Text style={styles.diagLabel}>Serial Bus Port</Text>
-                <Text style={[styles.diagVal, { color: '#00f0ff' }]}>{serialPort} (115200 Baud)</Text>
+                <Text style={[styles.diagVal, { color: '#00f0ff' }]}>{serialPort} (9600 Baud)</Text>
               </View>
               <View style={styles.diagRow}>
                 <Text style={styles.diagLabel}>Relay Architecture</Text>

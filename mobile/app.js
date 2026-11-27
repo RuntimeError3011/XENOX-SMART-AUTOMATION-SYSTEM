@@ -26,11 +26,11 @@ const mobileState = {
   // Relays
   fanActive: false,
   fanMode: 'auto',
-  fanWatts: 75,
+  fanWatts: 3.5,
 
   lampActive: false,
   lampMode: 'auto',
-  lampWatts: 18,
+  lampWatts: 0.5,
 
   // Thresholds
   thresholdTemp: 25.0,
@@ -330,12 +330,12 @@ function renderMobileUI() {
   if (fanTile) fanTile.classList.toggle('is-energized-fan', mobileState.fanActive);
   if (fanBtn) {
     fanBtn.classList.toggle('on-fan', mobileState.fanActive);
-    fanBtn.disabled = mobileState.fanMode === 'auto';
+    fanBtn.disabled = false;
   }
   if (fanModePill) fanModePill.textContent = mobileState.fanMode.toUpperCase();
   if (fanStatusText) {
     fanStatusText.textContent = mobileState.fanActive
-      ? `Active · ${mobileState.fanWatts}W (1420 RPM)`
+      ? `Active · ${mobileState.fanWatts}W (2400 RPM)`
       : `Standby · 0W`;
   }
   if (fanIcon) fanIcon.classList.toggle('spinning-fan-icon', mobileState.fanActive);
@@ -348,12 +348,12 @@ function renderMobileUI() {
   if (lampTile) lampTile.classList.toggle('is-energized-lamp', mobileState.lampActive);
   if (lampBtn) {
     lampBtn.classList.toggle('on-lamp', mobileState.lampActive);
-    lampBtn.disabled = mobileState.lampMode === 'auto';
+    lampBtn.disabled = false;
   }
   if (lampModePill) lampModePill.textContent = mobileState.lampMode.toUpperCase();
   if (lampStatusText) {
     lampStatusText.textContent = mobileState.lampActive
-      ? `Illuminated · ${mobileState.lampWatts}W (850 LM)`
+      ? `Illuminated · ${mobileState.lampWatts}W (60 LM)`
       : `Standby · 0W`;
   }
 
@@ -394,8 +394,9 @@ function renderMobileUI() {
     lightingState.style.color = mobileState.lampActive ? 'var(--amber)' : '#fff';
   }
   if (lightOrb) lightOrb.classList.toggle('active', mobileState.lampActive);
-  if (lightPctVal) lightPctVal.textContent = `${Math.round(mobileState.lightPct)}%`;
-  if (lightLuxVal) lightLuxVal.textContent = `${Math.round(mobileState.lightPct * 10)} lx`;
+  const daylightPct = mobileState.lightPct === null ? null : 100 - mobileState.lightPct;
+  if (lightPctVal) lightPctVal.textContent = daylightPct === null ? '--%' : `${Math.round(daylightPct)}%`;
+  if (lightLuxVal) lightLuxVal.textContent = daylightPct === null ? '-- lx' : `${Math.round(daylightPct * 10)} lx`;
   if (lightOccVal) lightOccVal.textContent = mobileState.pirMotion ? 'YES' : 'NO';
   if (lightingModeText) lightingModeText.textContent = `Mode: ${mobileState.lampMode.toUpperCase()}`;
   if (lightingThreshLabel) lightingThreshLabel.textContent = `${mobileState.thresholdLight}%`;
@@ -688,10 +689,10 @@ async function pollHardwareGateway() {
         if (alertBanner) alertBanner.style.display = 'none';
 
         if (data.serial_port && nodeLabel) {
-          nodeLabel.textContent = `PORT: ${data.serial_port} · 115200`;
+          nodeLabel.textContent = `PORT: ${data.serial_port} · 9600`;
         }
         if (data.serial_port && diagPort) {
-          diagPort.textContent = `${data.serial_port} (115200 Baud)`;
+          diagPort.textContent = `${data.serial_port} (9600 Baud)`;
         }
 
         // Apply incoming real readings

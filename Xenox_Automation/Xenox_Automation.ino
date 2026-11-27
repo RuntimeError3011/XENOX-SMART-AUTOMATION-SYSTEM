@@ -13,7 +13,7 @@
  *       Relay 2: Smart Room Lamp (Digital Pin D9, Active LOW)
  *   - Status LED: Digital Pin D13
  *
- * Serial Interface: 115200 Baud JSON stream & command listener
+ * Serial Interface: 9600 Baud JSON stream & command listener
  * ============================================================================
  */
 
@@ -42,7 +42,8 @@ unsigned long pirHoldMs  = 30000;  // 30 seconds PIR hold duration
 // Internal State
 unsigned long lastMotionTimestamp = 0;
 unsigned long lastTelemetrySent   = 0;
-bool isManualMode                 = false;
+bool fanIsManual                  = false;
+bool lampIsManual                 = false;
 bool manualFanState               = false;
 bool manualLampState              = false;
 
@@ -88,26 +89,32 @@ void handleSerialCommands() {
     cmd.trim();
 
     if (cmd == "FAN_ON") {
-      isManualMode = true;
+      fanIsManual = true;
       manualFanState = true;
       Serial.println("{\"ack\":\"FAN_ON\"}");
     } else if (cmd == "FAN_OFF") {
-      isManualMode = true;
+      fanIsManual = true;
       manualFanState = false;
       Serial.println("{\"ack\":\"FAN_OFF\"}");
     } else if (cmd == "LAMP_ON") {
-      isManualMode = true;
+      lampIsManual = true;
       manualLampState = true;
       Serial.println("{\"ack\":\"LAMP_ON\"}");
     } else if (cmd == "LAMP_OFF") {
-      isManualMode = true;
+      lampIsManual = true;
       manualLampState = false;
       Serial.println("{\"ack\":\"LAMP_OFF\"}");
+    } else if (cmd == "FAN_AUTO") {
+      fanIsManual = false;
+      Serial.println("{\"ack\":\"FAN_AUTO\"}");
+    } else if (cmd == "LAMP_AUTO") {
+      lampIsManual = false;
+      Serial.println("{\"ack\":\"LAMP_AUTO\"}");
     } else if (cmd == "MODE_AUTO") {
-      isManualMode = false;
+      fanIsManual = lampIsManual = false;
       Serial.println("{\"ack\":\"MODE_AUTO\"}");
     } else if (cmd == "MODE_MANUAL") {
-      isManualMode = true;
+      fanIsManual = lampIsManual = true;
       Serial.println("{\"ack\":\"MODE_MANUAL\"}");
     } else if (cmd.startsWith("SET_TEMP:")) {
       thresholdTempC = cmd.substring(9).toFloat();
@@ -149,19 +156,8 @@ void loop() {
   long distanceCm = measureDistanceCm();
 
   // Automation Logic
-  bool targetFanState = false;
-  bool targetLampState = false;
-
-  if (isManualMode) {
-    targetFanState = manualFanState;
-    targetLampState = manualLampState;
-  } else {
-    // Fan logic: Temperature >= threshold
-    targetFanState = (temp >= thresholdTempC);
-
-    // Lamp logic: Room occupied (PIR) AND ambient light < darkness threshold (LDR)
-    targetLampState = (isOccupied && (lightPct < thresholdLightPct));
-  }
+  bool targetFanState = fanIsManual ? manualFanState : temp >= thresholdTempC;
+  bool targetLampState = lampIsManual ? manualLampState : isOccupied && lightPct < thresholdLightPct;
 
   // Actuate 2-Channel Relays (Active LOW: LOW = ON, HIGH = OFF)
   digitalWrite(PIN_RELAY_FAN, targetFanState ? LOW : HIGH);
@@ -189,7 +185,7 @@ void loop() {
     Serial.print(",\"lamp\":");
     Serial.print(targetLampState ? "true" : "false");
     Serial.print(",\"mode\":\"");
-    Serial.print(isManualMode ? "manual" : "auto");
+    Serial.print((fanIsManual || lampIsManual) ? "manual" : "auto");
     Serial.println("\"}");
   }
 
